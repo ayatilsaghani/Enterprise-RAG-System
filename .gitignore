@@ -1,0 +1,44 @@
+# Secrets
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Local data
+chroma_db/
+tmp_uploads/
+.agents/
+
+# Tests and code quality
+.pytest_cache/
+.ruff_cache/
+.scannerwork/
+.coverage
+.coverage.*
+coverage.xml
+pytest-report.xml
+
+# RAGAS
+evaluation_results/
+
+# MLflow
+mlartifacts/
+mlruns/
+mlflow.db*
+
+# JMeter generated results
+*.log
+*.jtl
+performance_tests/*_report/
+performance_tests/*_results.csv
+
+# Temporary dependency snapshots
+requirements-before-*.txt
+requirements-lock.txt
+/performance_tests/health_aggregate_results

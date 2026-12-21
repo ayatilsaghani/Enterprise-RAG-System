@@ -7,14 +7,14 @@ generation chain itself, built with modern LangChain Expression Language
 """
 
 import logging
-from typing import List, Dict, Any
+from typing import Any
 
-from langchain_groq import ChatGroq
 from langchain_chroma import Chroma
+from langchain_core.documents import Document
+from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableParallel, RunnablePassthrough
-from langchain_core.output_parsers import StrOutputParser
-from langchain_core.documents import Document
+from langchain_groq import ChatGroq
 
 import config
 
@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 # Embeddings (Forced Local HF for Groq)
 # ---------------------------------------------------------------------------
 
+
 def get_embeddings():
     """
     Build an embeddings object. Since Groq focuses on LLM inference and does not
@@ -32,9 +33,10 @@ def get_embeddings():
     """
     hf_model = getattr(config, "HUGGINGFACE_EMBEDDING_MODEL", "all-MiniLM-L6-v2")
     logger.info("Using local HuggingFace embeddings (%s) for Groq pipeline", hf_model)
-    
+
     # Lazy import so dependencies are only loaded if needed
     from langchain_huggingface import HuggingFaceEmbeddings
+
     return HuggingFaceEmbeddings(model_name=hf_model)
 
 
@@ -42,7 +44,8 @@ def get_embeddings():
 # Vector Store
 # ---------------------------------------------------------------------------
 
-def build_vectorstore(chunks: List[Document], embeddings) -> Chroma:
+
+def build_vectorstore(chunks: list[Document], embeddings) -> Chroma:
     """
     Build a fresh Chroma vector store from document chunks.
     """
@@ -64,7 +67,8 @@ def build_vectorstore(chunks: List[Document], embeddings) -> Chroma:
 # You have to be familiar with LCEL concept
 # ---------------------------------------------------------------------------
 
-def _format_docs_for_prompt(docs: List[Document]) -> str:
+
+def _format_docs_for_prompt(docs: list[Document]) -> str:
     """
     Concatenate retrieved chunks into a single context string, tagging each
     chunk with its source and page.
@@ -77,7 +81,9 @@ def _format_docs_for_prompt(docs: List[Document]) -> str:
     return "\n\n---\n\n".join(formatted)
 
 
-def build_rag_chain(vectorstore: Chroma, groq_api_key: str, model_name: str = "llama-3.1-8b-instant"):
+def build_rag_chain(
+    vectorstore: Chroma, groq_api_key: str, model_name: str = "openai/gpt-oss-20b"
+):
     """
     Construct the full RAG chain using LCEL and Groq API.
     """
@@ -86,12 +92,10 @@ def build_rag_chain(vectorstore: Chroma, groq_api_key: str, model_name: str = "l
     sys_prompt = getattr(
         config,
         "SYSTEM_PROMPT",
-        "You are an expert AI assistant for document Q&A. Answer strictly based on the provided context.\n\nContext:\n{context}"
+        "You are an expert AI assistant for document Q&A. Answer strictly based on the provided context.\n\nContext:\n{context}",
     )
 
-    retriever = vectorstore.as_retriever(
-        search_kwargs={"k": retriever_k}
-    )
+    retriever = vectorstore.as_retriever(search_kwargs={"k": retriever_k})
 
     # استخدام ChatGroq بدلاً من جوجل
     llm = ChatGroq(
@@ -100,23 +104,20 @@ def build_rag_chain(vectorstore: Chroma, groq_api_key: str, model_name: str = "l
         groq_api_key=groq_api_key,
     )
 
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", sys_prompt),
-        ("human", "{question}"),
-    ])
+    prompt = ChatPromptTemplate.from_messages(
+        [
+            ("system", sys_prompt),
+            ("human", "{question}"),
+        ]
+    )
 
-    def _build_prompt_inputs(inputs: Dict[str, Any]) -> Dict[str, Any]:
+    def _build_prompt_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
         return {
             "context": _format_docs_for_prompt(inputs["source_documents"]),
             "question": inputs["question"],
         }
 
-    answer_chain = (
-        _build_prompt_inputs
-        | prompt
-        | llm
-        | StrOutputParser()
-    )
+    answer_chain = _build_prompt_inputs | prompt | llm | StrOutputParser()
 
     full_chain = RunnableParallel(
         source_documents=retriever,
@@ -129,7 +130,7 @@ def build_rag_chain(vectorstore: Chroma, groq_api_key: str, model_name: str = "l
     return full_chain
 
 
-def query_rag_chain(chain, question: str) -> Dict[str, Any]:
+def query_rag_chain(chain, question: str) -> dict[str, Any]:
     """
     Thin wrapper around invoking the chain with basic error handling.
     """

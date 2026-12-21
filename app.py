@@ -5,11 +5,23 @@ Streamlit entry point for the Enterprise Document Q&A RAG System (Powered by Gro
 """
 
 import logging
+import os
+from pathlib import Path
+
 import streamlit as st
+from dotenv import load_dotenv
+from streamlit.errors import StreamlitSecretNotFoundError
+
+load_dotenv(Path(__file__).resolve().parent / ".env")
 
 import config
 from document_processor import process_uploaded_files
-from rag_pipeline import get_embeddings, build_vectorstore, build_rag_chain, query_rag_chain
+from rag_pipeline import (
+    build_rag_chain,
+    build_vectorstore,
+    get_embeddings,
+    query_rag_chain,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -18,19 +30,22 @@ logger = logging.getLogger(__name__)
 # Page Configuration
 # ---------------------------------------------------------------------------
 
-st.set_page_config(page_title=config.APP_TITLE, page_icon=config.APP_ICON, layout="wide")
+st.set_page_config(
+    page_title=config.APP_TITLE, page_icon=config.APP_ICON, layout="wide"
+)
 
 
 # ---------------------------------------------------------------------------
 # Session State Initialization
 # ---------------------------------------------------------------------------
 
+
 def init_session_state():
     defaults = {
-        "chat_history": [],       
-        "vectorstore": None,      
-        "rag_chain": None,        
-        "docs_processed": False,  
+        "chat_history": [],
+        "vectorstore": None,
+        "rag_chain": None,
+        "docs_processed": False,
     }
     for key, value in defaults.items():
         if key not in st.session_state:
@@ -43,23 +58,25 @@ init_session_state()
 # ---------------------------------------------------------------------------
 # Sidebar: API Key + Document Upload
 # ---------------------------------------------------------------------------
-
 def get_api_key() -> str:
-    """
-    Safely fetch Groq API Key without throwing errors if secrets.toml is missing.
-    """
+    api_key = os.getenv("GROQ_API_KEY", "").strip()
+
+    if api_key and api_key != "your_groq_api_key_here":
+        st.sidebar.success("API key loaded from environment")
+        return api_key
+
     try:
-        secret_key = st.secrets.get("GROQ_API_KEY", "") if hasattr(st, "secrets") else ""
+        secret_key = st.secrets.get("GROQ_API_KEY", "")
         if secret_key:
-            st.sidebar.success("✅ API key loaded from st.secrets")
+            st.sidebar.success("API key loaded from secrets")
             return secret_key
-    except Exception:
-        pass
+    except StreamlitSecretNotFoundError:
+        logger.debug("No Streamlit secrets configured.")
 
     return st.sidebar.text_input(
         "Groq API Key",
         type="password",
-        help="Get your free key from Groq Console: https://console.groq.com/keys",
+        help="Get your key from Groq Console",
     )
 
 
@@ -71,7 +88,9 @@ with st.sidebar:
     api_key = get_api_key()
 
     # رسالة توضيحية للمستخدم بدلاً من الـ Checkbox لأن الـ Embeddings ستكون محلية إجبارياً
-    st.info("ℹ️ Local HuggingFace models will be used automatically for Document Embeddings. API Key is only used for Groq Chat inference.")
+    st.info(
+        "ℹ️ Local HuggingFace models will be used automatically for Document Embeddings. API Key is only used for Groq Chat inference."
+    )
 
     st.markdown("---")
     st.subheader("📄 Upload Documents")
@@ -81,7 +100,9 @@ with st.sidebar:
         accept_multiple_files=True,
     )
 
-    process_clicked = st.button("Process Documents", type="primary", use_container_width=True)
+    process_clicked = st.button(
+        "Process Documents", type="primary", use_container_width=True
+    )
 
     st.markdown("---")
     clear_clicked = st.button("🗑️ Clear Chat History", use_container_width=True)
@@ -114,14 +135,20 @@ if process_clicked:
                 vectorstore = build_vectorstore(chunks, embeddings)
 
                 # Step 3: Compile the LCEL RAG chain against the new store using Groq.
-                rag_chain = build_rag_chain(vectorstore, groq_api_key=api_key)
+                rag_chain = build_rag_chain(
+                    vectorstore,
+                    groq_api_key=api_key,
+                    model_name=os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
+                )
 
                 # Persist in session state for use across reruns.
                 st.session_state.vectorstore = vectorstore
                 st.session_state.rag_chain = rag_chain
                 st.session_state.docs_processed = True
 
-                st.sidebar.success(f"✅ Processed {len(uploaded_files)} file(s) into {len(chunks)} chunks.")
+                st.sidebar.success(
+                    f"✅ Processed {len(uploaded_files)} file(s) into {len(chunks)} chunks."
+                )
             except Exception as e:
                 logger.exception("Document processing failed")
                 st.sidebar.error(f"❌ Processing failed: {e}")
@@ -151,44 +178,58 @@ user_question = st.chat_input("Ask a question about your uploaded documents...")
 
 if user_question:
     if not st.session_state.rag_chain:
-        st.error("Please upload and process at least one document before asking questions.")
+        st.error(
+            "Please upload and process at least one document before asking questions."
+        )
     else:
-        st.session_state.chat_history.append({"role": "user", "content": user_question, "sources": []})
+        st.session_state.chat_history.append(
+            {"role": "user", "content": user_question, "sources": []}
+        )
         with st.chat_message("user"):
             st.markdown(user_question)
 
-        with st.chat_message("assistant"):
-            with st.spinner("Thinking (Groq is very fast!)..."):
-                try:
-                    result = query_rag_chain(st.session_state.rag_chain, user_question)
-                    answer = result["answer"]
-                    source_docs = result["source_documents"]
+        with st.chat_message("assistant"), st.spinner(
+            "Thinking (Groq is very fast!)..."
+        ):
+            try:
+                result = query_rag_chain(st.session_state.rag_chain, user_question)
+                answer = result["answer"]
+                source_docs = result["source_documents"]
 
-                    # De-duplicate (source, page) pairs
-                    seen = set()
-                    sources = []
-                    for doc in source_docs:
-                        key = (doc.metadata.get("source", "unknown"), doc.metadata.get("page", "?"))
-                        if key not in seen:
-                            seen.add(key)
-                            sources.append({"source": key[0], "page": key[1]})
+                # De-duplicate (source, page) pairs
+                seen = set()
+                sources = []
+                for doc in source_docs:
+                    key = (
+                        doc.metadata.get("source", "unknown"),
+                        doc.metadata.get("page", "?"),
+                    )
+                    if key not in seen:
+                        seen.add(key)
+                        sources.append({"source": key[0], "page": key[1]})
 
-                    st.markdown(answer)
-                    if sources:
-                        with st.expander("📚 Sources"):
-                            for src in sources:
-                                st.markdown(f"- **{src['source']}**, page {src['page']}")
+                st.markdown(answer)
+                if sources:
+                    with st.expander("📚 Sources"):
+                        for src in sources:
+                            st.markdown(f"- **{src['source']}**, page {src['page']}")
 
-                    st.session_state.chat_history.append({
+                st.session_state.chat_history.append(
+                    {
                         "role": "assistant",
                         "content": answer,
                         "sources": sources,
-                    })
+                    }
+                )
 
-                except Exception as e:
-                    logger.exception("Query failed")
-                    error_msg = f"❌ Something went wrong while answering: {e}"
-                    st.error(error_msg)
-                    st.session_state.chat_history.append({
-                        "role": "assistant", "content": error_msg, "sources": [],
-                    })
+            except Exception as e:
+                logger.exception("Query failed")
+                error_msg = f"❌ Something went wrong while answering: {e}"
+                st.error(error_msg)
+                st.session_state.chat_history.append(
+                    {
+                        "role": "assistant",
+                        "content": error_msg,
+                        "sources": [],
+                    }
+                )

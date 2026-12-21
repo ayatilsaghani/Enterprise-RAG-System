@@ -12,13 +12,12 @@ Responsibilities:
 3. Split extracted text into overlapping chunks for better retrieval recall.
 """
 
-import os
 import logging
-from typing import List
+import os
 
 from langchain_community.document_loaders import PyPDFLoader
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_core.documents import Document
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 import config
 
@@ -45,7 +44,7 @@ def _save_uploaded_file(uploaded_file) -> str:
     return file_path
 
 
-def load_and_split_pdf(uploaded_file) -> List[Document]:
+def load_and_split_pdf(uploaded_file) -> list[Document]:
     """
     Load a single uploaded PDF and split it into overlapping text chunks.
 
@@ -86,7 +85,9 @@ def load_and_split_pdf(uploaded_file) -> List[Document]:
 
         logger.info(
             "Processed '%s': %d pages -> %d chunks",
-            uploaded_file.name, len(pages), len(chunks),
+            uploaded_file.name,
+            len(pages),
+            len(chunks),
         )
         return chunks
 
@@ -96,7 +97,7 @@ def load_and_split_pdf(uploaded_file) -> List[Document]:
             os.remove(file_path)
 
 
-def process_uploaded_files(uploaded_files) -> List[Document]:
+def process_uploaded_files(uploaded_files) -> list[Document]:
     """
     Process multiple uploaded PDFs into a single flat list of chunks.
 
@@ -106,15 +107,13 @@ def process_uploaded_files(uploaded_files) -> List[Document]:
     Returns:
         Combined list of chunked `Document` objects across all files.
     """
-    all_chunks: List[Document] = []
+    all_chunks: list[Document] = []
     for uploaded_file in uploaded_files:
         try:
             chunks = load_and_split_pdf(uploaded_file)
             all_chunks.extend(chunks)
         except Exception as e:
             logger.error("Failed to process %s: %s", uploaded_file.name, e)
-            raise RuntimeError(
-                f"Failed to process '{uploaded_file.name}': {e}"
-            ) from e
+            raise RuntimeError(f"Failed to process '{uploaded_file.name}': {e}") from e
 
     return all_chunks
