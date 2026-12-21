@@ -1,179 +1,298 @@
-# Enterprise Document Q&A — RAG System
+# Enterprise RAG System — LLM, RAG & DevOps
 
-**Live Demo:** [Try the App Here](https://enterprise-rag-system-e8ijwckzxmh8k5htsbcynz.streamlit.app/)
+Projet académique d'intelligence artificielle et de DevOps réalisé dans
+le cadre des études à l'EMSI.
 
-<img width="1600" height="752" alt="image" src="https://github.com/user-attachments/assets/7f1cbe63-aa06-47d9-9ad1-485439ed5bdb" />
+## Présentation
 
+Enterprise RAG System est une application de questions-réponses
+sur des documents PDF utilisant la génération augmentée par
+récupération (Retrieval-Augmented Generation).
 
+Le système recherche les informations pertinentes dans les documents,
+génère une réponse à partir du contexte récupéré et fournit les
+références aux fichiers et aux pages sources.
 
-A production-style Retrieval-Augmented Generation (RAG) application that
-lets you upload PDF documents and ask natural-language questions about
-them, with answers **strictly grounded in the source documents** and
-every answer cited back to its source file and page number.
+## Fonctionnalités
 
-Built with **Python, Streamlit, LangChain (LCEL), ChromaDB, and the
-Groq API**.
+- Importation et traitement de documents PDF.
+- Découpage, vectorisation et indexation des documents.
+- Recherche sémantique avec ChromaDB.
+- Génération de réponses avec Groq et GPT-OSS-20B.
+- Citations des documents sources.
+- Interface utilisateur Streamlit.
+- API REST avec FastAPI.
+- Évaluation de la qualité des réponses RAG.
+- Tests automatisés et tests de performance.
+- Monitoring et déploiement CI/CD.
 
----
+## Architecture
 
-## Features
+```mermaid
+flowchart TD
+    U[Utilisateur] --> UI[Streamlit]
+    UI --> RAG[Pipeline RAG]
+    API[FastAPI] --> RAG
+    PDF[Documents PDF] --> DP[Document Processor]
+    DP --> EMB[Embeddings]
+    EMB --> DB[ChromaDB]
+    RAG --> DB
+    RAG --> LLM[Groq LLM]
+    RAG --> RES[Reponse et sources]
+    RAG -. Evaluation .-> RAGAS[RAGAS]
+    RAGAS --> ML[MLflow]
+    API --> PROM[Prometheus]
+    PROM --> GRAF[Grafana]
+```
 
-- **Strict grounding**: a custom system prompt forces the LLM to answer
-  only from retrieved context, and to explicitly say
-  *"I cannot find this information in the provided document"* rather
-  than hallucinate.
-- **Source citations**: every answer is accompanied by the exact
-  filename and page number(s) it was derived from.
-- **Modern LCEL pipeline**: built with LangChain Expression Language
-  instead of the legacy `RetrievalQA` chain, giving full control over
-  the retrieval → prompt → generation → citation data flow.
-- **Pluggable embeddings**: Groq embeddings by default, with a free
-  local HuggingFace sentence-transformer fallback for zero-cost demos.
-- **Clean modular architecture**: config, document processing, RAG
-  pipeline, and UI are fully separated for readability and easy
-  extension.
+## Technologies
 
----
+| Domaine | Technologies |
+|---|---|
+| Langage | Python 3.11 |
+| Interface | Streamlit |
+| API REST | FastAPI |
+| Intelligence artificielle | LangChain, Groq, GPT-OSS-20B |
+| Embeddings | HuggingFace, Sentence Transformers |
+| Base vectorielle | ChromaDB |
+| Tests | Pytest, Coverage |
+| Qualité du code | Ruff, Black, SonarQube |
+| Évaluation RAG | RAGAS, MLflow |
+| Conteneurisation | Docker, Docker Compose |
+| Performance | Apache JMeter |
+| Monitoring | Prometheus, Grafana |
+| CI/CD | GitHub Actions |
+| Cloud | Microsoft Azure |
 
-## Project Structure
+## Structure du projet
 
 ```text
-.
-├── app.py                  # Streamlit UI (chat interface, sidebar controls)
-├── rag_pipeline.py         # Embeddings, vector store, LCEL RAG chain
-├── document_processor.py   # PDF loading, chunking, metadata tagging
-├── config.py               # Central configuration (models, prompts, params)
-├── requirements.txt
-└── README.md
+Enterprise-RAG-System/
+|-- app.py
+|-- api.py
+|-- config.py
+|-- document_processor.py
+|-- rag_pipeline.py
+|-- evaluate_rag.py
+|-- requirements.txt
+|-- requirements-runtime.txt
+|-- requirements-dev.txt
+|-- requirements-evaluation.txt
+|-- Dockerfile
+|-- docker-compose.yml
+|-- sonar-project.properties
+|-- .env.example
+|-- .dockerignore
+|-- .gitignore
+|-- .github/
+|   |-- workflows/
+|       |-- ci.yml
+|-- tests/
+|-- evaluation_data/
+|-- performance_tests/
+|-- monitoring/
+|   |-- prometheus.yml
+|   |-- grafana-dashboard.json
+|-- README.md
 ```
 
----
+## Installation locale
 
-## Running Locally
+### Cloner le dépôt
 
-### 1. Clone and set up a virtual environment
-
-```bash
-git clone <your-repo-url>
-cd <your-repo-folder>
-python3 -m venv venv
-source venv/bin/activate   # On Windows: venv\Scripts\activate
+```powershell
+git clone https://github.com/ayatilsaghani/Enterprise-RAG-System.git
+cd Enterprise-RAG-System
 ```
 
-### 2. Install dependencies
+### Créer un environnement virtuel
 
-```bash
-pip install -r requirements.txt
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
 ```
 
-> **Note:** the local embedding fallback pulls in `sentence-transformers`
-> and `torch` (~1-2 GB). If you always have a Groq key available and
-> don't need the free fallback, you can remove those two lines from
-> `requirements.txt` for a lighter install.
+### Installer les dépendances
 
-### 3. Provide your Groq API key
-
-You have two options:
-
-**Option A — enter it in the app** (fastest for local testing): just
-paste it into the "Groq API Key" field in the sidebar when the app
-launches.
-
-**Option B — use Streamlit secrets** (recommended, matches deployment):
-create a file at `.streamlit/secrets.toml`:
-
-```toml
-GROQ_API_KEY = "gsk_..."
+```powershell
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
 
-The app checks `st.secrets` first and will auto-fill the key if found.
+### Configurer Groq
 
-### 4. Run the app
+Créer un fichier .env à partir de .env.example et renseigner
+une clé API Groq personnelle.
 
-```bash
-streamlit run app.py
+```env
+GROQ_API_KEY=votre_cle_api
+GROQ_MODEL=openai/gpt-oss-20b
 ```
 
-Then open the local URL Streamlit prints (typically `http://localhost:8501`).
+Les véritables clés API ne doivent jamais être publiées sur GitHub.
 
-### 5. Use it
+## Exécution de l'interface
 
-1. Upload one or more PDF files in the sidebar.
-2. Click **Process Documents** (this chunks, embeds, and indexes them
-   into ChromaDB).
-3. Ask questions in the chat box at the bottom.
-4. Expand **Sources** under any answer to see exactly which file and
-   page it came from.
-5. Use **Clear Chat History** to reset the conversation (documents stay
-   indexed).
+```powershell
+python -m streamlit run app.py
+```
 
----
+Adresse locale : http://localhost:8501
 
-## Deploying to Streamlit Community Cloud
+## Exécution de l'API REST
 
-1. Push this project to a public (or private, with Cloud access) GitHub
-   repository.
-2. Go to [share.streamlit.io](https://share.streamlit.io) and click
-   **New app**.
-3. Select your repository, branch, and set the main file path to
-   `app.py`.
-4. Before deploying, open **Advanced settings → Secrets** and add:
-   ```toml
-   GROQ_API_KEY = "gsk_..."
-   ```
-   This populates `st.secrets["GROQ_API_KEY"]`, which `app.py` reads
-   automatically — end users won't need to paste a key themselves. (This ensures your API key remains hidden from the public).
-5. Click **Deploy**. Streamlit Cloud will install everything from
-   `requirements.txt` and launch the app.
-6. Once deployed, copy the public URL provided by Streamlit and paste it at the top of this README file.
+```powershell
+python -m uvicorn api:app --host 0.0.0.0 --port 8000
+```
 
-### Notes on Cloud deployment
-- Streamlit Community Cloud's filesystem is ephemeral — the Chroma
-  `persist_directory` will reset on redeploys/restarts. That's expected;
-  users simply re-upload and re-process their PDFs after a cold start.
-- If you removed the HuggingFace fallback dependencies to keep the app
-  lightweight, make sure `GROQ_API_KEY` is always set (via secrets),
-  since embeddings will then require it.
-
----
-
-## How It Works (Architecture Overview)
-
-
-<img width="1156" height="1510" alt="WhatsApp Image 2026-07-28 at 2 57 42 PM" src="https://github.com/user-attachments/assets/87e540fc-aa5e-4822-9448-06d1dfe11359" />
-
----
-
-## Configuration
-
-All tunable parameters live in `config.py`:
-
-| Setting | Default | Description |
+| Endpoint | Méthode | Description |
 |---|---|---|
-| `GROQ_CHAT_MODEL` | `llama3-8b-8192` | Chat model used for answer generation |
-| `GROQ_EMBEDDING_MODEL` | `nomic-embed-text-v1_5` | Groq embedding model |
-| `HUGGINGFACE_EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Local fallback embedding model |
-| `CHUNK_SIZE` / `CHUNK_OVERLAP` | `1000` / `200` | Text splitting parameters |
-| `RETRIEVER_TOP_K` | `4` | Number of chunks retrieved per query |
-| `LLM_TEMPERATURE` | `0.0` | Kept at 0 for deterministic, factual answers |
+| /health | GET | Vérification de la disponibilité |
+| /query | POST | Question-réponse RAG |
+| /metrics | GET | Métriques de monitoring |
 
----
+## Tests et qualité
 
-## Portfolio Talking Points
+Installer les dépendances de développement :
 
-If you're presenting this project, here are the design decisions worth
-highlighting:
+```powershell
+python -m pip install -r requirements-dev.txt
+```
 
-- **Why LCEL over `RetrievalQA`**: LCEL exposes the full data flow as
-  composable `Runnable` objects, making it straightforward to return
-  both the generated answer *and* the raw retrieved documents in one
-  chain invocation — critical for reliable source citation.
-- **Why metadata-based citation instead of asking the LLM to cite**:
-  LLMs can fabricate or misstate citations. By tagging every chunk with
-  its true source/page at ingestion time and reading that metadata back
-  from the retriever's output (not from the LLM's generated text),
-  citations are guaranteed accurate.
-- **Why a strict "context-only" system prompt**: this is the core
-  anti-hallucination guardrail for enterprise document Q&A, where wrong
-  answers on internal policy/compliance/financial documents carry real
-  risk.
+Lancer les vérifications :
+
+```powershell
+python -m ruff check .
+python -m black --check .
+python -m pytest tests -v
+```
+
+Le pipeline GitHub Actions exécute également les tests de couverture
+avec un seuil minimal de 80 %, ainsi que l'analyse SonarQube.
+
+## Évaluation du système RAG
+
+```powershell
+python -m pip install -r requirements-evaluation.txt
+python evaluate_rag.py
+```
+
+RAGAS permet notamment de mesurer :
+
+- Faithfulness : fidélité des réponses au contexte.
+- Answer relevancy : pertinence des réponses aux questions.
+
+MLflow assure le suivi des expériences et des résultats.
+
+Les scores constituent des mesures sur le jeu de données
+d'évaluation et ne garantissent pas une absence totale d'erreurs.
+
+## Docker et monitoring
+
+```powershell
+docker compose up -d
+```
+
+L'environnement Docker Compose permet d'exécuter les services
+configurés localement.
+
+Prometheus collecte les métriques et Grafana permet de visualiser
+les performances, les requêtes et les erreurs de l'API.
+
+Les scénarios JMeter sont disponibles dans performance_tests/.
+
+## Pipeline CI/CD
+
+```mermaid
+flowchart TD
+    A[GitHub] --> B[Qualite du code]
+    B --> C[Pytest et Coverage]
+    C --> D[SonarQube]
+    D --> E[RAGAS et MLflow]
+    E --> F[Build Docker]
+    F --> G[JMeter]
+    G --> H[Azure Container Registry]
+    H --> I[Azure Container Apps]
+    I --> J[Smoke tests]
+```
+
+Les vérifications de qualité et la construction Docker sont
+déclenchées automatiquement lors des modifications du code.
+
+Les évaluations complètes et le déploiement Azure sont lancés
+manuellement depuis GitHub Actions. Le déploiement nécessite
+l'activation explicite de l'option Deploy to Azure.
+
+## Déploiement Azure
+
+L'API est déployée avec les services suivants :
+
+- Azure for Students.
+- Azure Container Registry Basic.
+- Azure Container Apps, profil Consumption.
+- Région Germany West Central.
+- Authentification GitHub Actions OIDC.
+- Jetons ACR limités au dépôt Docker.
+- Accès HTTPS avec restriction par adresse IP.
+- Mise à l'échelle de zéro à une instance.
+
+Azure Container Apps a été choisi en remplacement
+d'Azure App Service en raison des quotas de l'abonnement étudiant.
+
+L'interface Streamlit et le monitoring restent exécutés localement.
+
+Les jetons ACR doivent être renouvelés avant leur expiration.
+La consommation Azure doit être surveillée et la limite de dépenses
+de l'abonnement étudiant doit rester activée.
+
+## Résultats de validation
+
+| Vérification | Résultat |
+|---|---|
+| Tests automatisés | Réussis |
+| Qualité du code | Validée |
+| Évaluation RAG | Exécutée |
+| Construction Docker | Réussie |
+| Tests JMeter | Réussis |
+| GitHub Actions CI/CD | Success - Run #8 |
+| Durée du pipeline final | 12 min 36 s |
+| Déploiement Azure | Succeeded |
+| Endpoint /health | Healthy |
+| Endpoint /query | Test fonctionnel réussi |
+
+### Exemple de réponse obtenue sur Azure
+
+Question :
+
+Combien de collaborateurs compte Nova Atlas Technologies ?
+
+Réponse :
+
+Nova Atlas Technologies compte 87 collaborateurs.
+
+Source : Document_Test_RAG.pdf, page 1.
+
+Modèle : openai/gpt-oss-20b.
+
+## Limites et perspectives
+
+- Les réponses dépendent de la qualité des documents sources.
+- Les mesures RAG sont réalisées sur un jeu d'évaluation limité.
+- Le stockage local du conteneur Azure peut être éphémère.
+- Le démarrage à froid peut augmenter le temps de réponse.
+- Une authentification utilisateur complète serait nécessaire
+  pour une ouverture publique en production.
+
+## Crédits
+
+Ce projet académique est une extension du projet original
+Enterprise-RAG-System développé par AntonAzer.
+
+Projet original :
+https://github.com/AntonAzer/Enterprise-RAG-System
+
+Les contributions académiques portent notamment sur l'API REST,
+les tests automatisés, l'évaluation RAG, la conteneurisation,
+le monitoring, l'intégration continue et le déploiement Azure.
+
+Les droits et crédits du projet original sont conservés.
