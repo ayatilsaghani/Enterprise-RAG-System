@@ -221,10 +221,12 @@ jobs:
 
       - name: Publish and deploy Docker image
         if: success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.deploy
+        timeout-minutes: 20
         env:
-          AZURE_ACR_NAME: ${{ vars.AZURE_ACR_NAME }}
-          AZURE_WEBAPP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
+          AZURE_ACR_NAME: acrayarag32355
+          AZURE_CONTAINER_APP: enterprise-rag-api
           AZURE_RESOURCE_GROUP: rg-enterprise-rag
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         shell: bash
         run: |
           set -euo pipefail
@@ -236,6 +238,28 @@ jobs:
             --query subscriptionPolicies.spendingLimit -o tsv)
 
           test "$spending_limit" = "On"
+          test -n "$GROQ_API_KEY"
+
+          app_id=$(az containerapp show \
+            --name "$AZURE_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query id -o tsv)
+
+          app_url="https://management.azure.com${app_id}?api-version=2026-07-01"
+
+          current=$(az rest --method get \
+            --url "$app_url" -o json)
+
+          rules=$(jq -c \
+            '.properties.configuration.ingress.ipSecurityRestrictions' \
+            <<< "$current")
+
+          jq -e 'length == 1 and .[0].name == "student-access" and .[0].action == "Allow" and (.[0].ipAddressRange | endswith("/32"))' \
+            <<< "$rules" > /dev/null
+
+          identity=$(jq -er \
+            '.identity.userAssignedIdentities | keys | if length == 1 then .[0] else error("Invalid identity configuration") end' \
+            <<< "$current")
 
           registry=$(az acr show \
             --name "$AZURE_ACR_NAME" \
@@ -248,60 +272,120 @@ jobs:
           docker tag enterprise-rag:ci "$image"
           docker push "$image"
 
-          az webapp config container set \
-            --name "$AZURE_WEBAPP_NAME" \
-            --resource-group "$AZURE_RESOURCE_GROUP" \
-            --container-image-name "$image" \
-            --container-registry-url "https://$registry"
+          patch=$(mktemp)
+          chmod 600 "$patch"
+          trap 'rm -f "$patch"' EXIT
+
+          jq -n \
+            --arg image "$image" \
+            --arg registry "$registry" \
+            --arg identity "$identity" \
+            --argjson rules "$rules" \
+            '{
+              location: "germanywestcentral",
+              properties: {
+                configuration: {
+                  registries: [
+                    {
+                      server: $registry,
+                      identity: $identity
+                    }
+                  ],
+                  secrets: [
+                    {
+                      name: "groq-api-key",
+                      value: env.GROQ_API_KEY
+                    }
+                  ],
+                  ingress: {
+                    external: true,
+                    targetPort: 8000,
+                    transport: "http",
+                    allowInsecure: false,
+                    ipSecurityRestrictions: $rules
+                  }
+                },
+                template: {
+                  containers: [
+                    {
+                      name: "enterprise-rag-api",
+                      image: $image,
+                      resources: {
+                        cpu: 2,
+                        memory: "4Gi"
+                      },
+                      env: [
+                        {
+                          name: "GROQ_API_KEY",
+                          secretRef: "groq-api-key"
+                        },
+                        {
+                          name: "GROQ_MODEL",
+                          value: "openai/gpt-oss-20b"
+                        }
+                      ]
+                    }
+                  ],
+                  scale: {
+                    minReplicas: 0,
+                    maxReplicas: 1
+                  }
+                }
+              }
+            }' > "$patch"
+
+          az rest --method patch \
+            --url "$app_url" \
+            --body "@$patch" -o none
+
+          echo "Deployment requested successfully"
 
       - name: Post-deployment smoke tests
         if: success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.deploy
-        timeout-minutes: 15
+        timeout-minutes: 20
         env:
-          AZURE_WEBAPP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
+          AZURE_CONTAINER_APP: enterprise-rag-api
           AZURE_RESOURCE_GROUP: rg-enterprise-rag
         shell: bash
         run: |
           set -euo pipefail
 
-          default_action=$(az webapp config access-restriction show \
-            --name "$AZURE_WEBAPP_NAME" \
-            --resource-group "$AZURE_RESOURCE_GROUP" \
-            --query ipSecurityRestrictionsDefaultAction -o tsv)
+          rules=$(az containerapp ingress access-restriction list \
+            --name "$AZURE_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" -o json)
 
-          test "$default_action" = "Deny"
+          jq -e 'length == 1 and .[0].name == "student-access" and .[0].action == "Allow" and (.[0].ipAddressRange | endswith("/32"))' \
+            <<< "$rules" > /dev/null
 
           runner_ip=$(curl -4 -fsS https://api.ipify.org)
           rule="ci-smoke-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 
           cleanup() {
-            az webapp config access-restriction remove \
-              --name "$AZURE_WEBAPP_NAME" \
+            az containerapp ingress access-restriction remove \
+              --name "$AZURE_CONTAINER_APP" \
               --resource-group "$AZURE_RESOURCE_GROUP" \
               --rule-name "$rule" -o none
           }
 
           trap cleanup EXIT
 
-          az webapp config access-restriction add \
-            --name "$AZURE_WEBAPP_NAME" \
+          az containerapp ingress access-restriction set \
+            --name "$AZURE_CONTAINER_APP" \
             --resource-group "$AZURE_RESOURCE_GROUP" \
             --rule-name "$rule" \
             --action Allow \
-            --ip-address "$runner_ip/32" \
-            --priority 110 -o none
+            --ip-address "$runner_ip/32" -o none
 
-          host=$(az webapp show \
-            --name "$AZURE_WEBAPP_NAME" \
+          host=$(az containerapp show \
+            --name "$AZURE_CONTAINER_APP" \
             --resource-group "$AZURE_RESOURCE_GROUP" \
-            --query defaultHostName -o tsv)
+            --query properties.configuration.ingress.fqdn -o tsv)
 
           url="https://$host"
-
           ready=false
 
-          for i in $(seq 1 60); do
-            if curl -fsS --max-time 10 "$url/health" \
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 20 "$url/health" \
               | jq -e '.status == "healthy"'; then
               ready=true
               break
