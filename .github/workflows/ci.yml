@@ -351,13 +351,45 @@ jobs:
 
       - name: Post-deployment smoke tests
         if: success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.deploy
-        timeout-minutes: 20
+        timeout-minutes: 35
         env:
           AZURE_CONTAINER_APP: enterprise-rag-api
           AZURE_RESOURCE_GROUP: rg-enterprise-rag
         shell: bash
         run: |
           set -euo pipefail
+
+
+          state=""
+
+          for i in $(seq 1 60); do
+            state=$(az containerapp show \
+              --name "$AZURE_CONTAINER_APP" \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --query properties.provisioningState -o tsv)
+
+            echo "Azure provisioning state: $state"
+
+            case "$state" in
+              Succeeded)
+                break
+                ;;
+              Failed|Canceled)
+                exit 1
+                ;;
+            esac
+
+            sleep 10
+          done
+
+          test "$state" = "Succeeded"
+
+          deployed_image=$(az containerapp show \
+            --name "$AZURE_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query 'properties.template.containers[0].image' -o tsv)
+
+          [[ "$deployed_image" == */enterprise-rag:"$GITHUB_SHA" ]]
 
           rules=$(az containerapp ingress access-restriction list \
             --name "$AZURE_CONTAINER_APP" \
