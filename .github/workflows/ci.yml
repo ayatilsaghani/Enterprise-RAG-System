@@ -224,6 +224,8 @@ jobs:
         timeout-minutes: 20
         env:
           AZURE_ACR_NAME: acrayarag32355
+          ACR_PUSH_PASSWORD: ${{ secrets.ACR_PUSH_PASSWORD }}
+          ACR_PULL_PASSWORD: ${{ secrets.ACR_PULL_PASSWORD }}
           AZURE_CONTAINER_APP: enterprise-rag-api
           AZURE_RESOURCE_GROUP: rg-enterprise-rag
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -239,6 +241,8 @@ jobs:
 
           test "$spending_limit" = "On"
           test -n "$GROQ_API_KEY"
+          test -n "$ACR_PUSH_PASSWORD"
+          test -n "$ACR_PULL_PASSWORD"
 
           app_id=$(az containerapp show \
             --name "$AZURE_CONTAINER_APP" \
@@ -265,7 +269,7 @@ jobs:
             --name "$AZURE_ACR_NAME" \
             --query loginServer -o tsv)
 
-          az acr login --name "$AZURE_ACR_NAME"
+          printf '%s' "$ACR_PUSH_PASSWORD" | docker login "$registry" --username github-rag-push --password-stdin
 
           image="$registry/enterprise-rag:$GITHUB_SHA"
 
@@ -288,13 +292,18 @@ jobs:
                   registries: [
                     {
                       server: $registry,
-                      identity: $identity
+                      username: "azure-rag-pull",
+                      passwordSecretRef: "acr-pull-password"
                     }
                   ],
                   secrets: [
                     {
                       name: "groq-api-key",
                       value: env.GROQ_API_KEY
+                    },
+                    {
+                      name: "acr-pull-password",
+                      value: env.ACR_PULL_PASSWORD
                     }
                   ],
                   ingress: {
