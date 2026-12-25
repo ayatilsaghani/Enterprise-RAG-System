@@ -1,5 +1,6 @@
 import argparse
 import csv
+from collections import Counter
 from math import ceil
 from pathlib import Path
 
@@ -25,13 +26,20 @@ def main():
 
     error_rate = failures / total
     print(f"Error rate: {error_rate:.2%} (limit: 1%)")
-    if error_rate > 0.01:
-        raise SystemExit("Performance Quality Gate: FAILED")
+    failed_codes = Counter(
+        row.get("responseCode", "unknown")
+        for row in results
+        if row.get("success", "").lower() != "true"
+    )
+    if failed_codes:
+        print(
+            "Failures by response code (200 indicates assertion failure):", failed_codes
+        )
 
     elapsed = sorted(int(row["elapsed"]) for row in results)
     p95 = elapsed[ceil(total * 0.95) - 1]
     print(f"P95: {p95} ms (limit: {args.max_p95_ms} ms)")
-    if elapsed[0] < 0 or p95 > args.max_p95_ms:
+    if error_rate > 0.01 or elapsed[0] < 0 or p95 > args.max_p95_ms:
         raise SystemExit("Performance Quality Gate: FAILED")
 
     print("Performance Quality Gate: PASSED")

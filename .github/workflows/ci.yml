@@ -287,11 +287,11 @@ jobs:
       - name: Validate Docker Dependencies
         run: docker run --rm enterprise-rag:ci python -m pip check
 
-      - name: Install Java
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y openjdk-17-jre-headless
-          java -version
+      - name: Select Java 17 for JMeter
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
       - name: Install Apache JMeter
         shell: bash
@@ -359,6 +359,15 @@ jobs:
 
           python3 performance_tests/validate_jmeter.py \
             ci-performance-results/query.jtl 200 500
+
+      - name: Report RAG calls and repeated requests
+        if: always()
+        run: |
+          mkdir -p ci-performance-results
+          curl -fsS --max-time 10 http://127.0.0.1:8000/metrics |
+            grep -E '^(rag_queries_total|http_requests_total\{.*handler="/query")' |
+            tee ci-performance-results/query-metrics.txt
+          cat ci-performance-results/query-metrics.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Display Container Logs
         if: always()

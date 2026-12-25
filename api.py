@@ -1,14 +1,19 @@
 import logging
 import os
+from collections import OrderedDict
+from concurrent.futures import Future
 from contextlib import asynccontextmanager
 from io import BytesIO
 from pathlib import Path
+from threading import Lock
+from time import monotonic
 from typing import Annotated
 from uuid import uuid4
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from langchain_chroma import Chroma
+from prometheus_client import Counter
 from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, StringConstraints
 
@@ -40,6 +45,55 @@ class QueryRequest(BaseModel):
             max_length=2000,
         ),
     ]
+
+
+QUERY_COUNT = Counter("rag_queries", "RAG requests by cache outcome", ["outcome"])
+
+
+class QueryCache:
+    """One immutable PDF and model per API lifespan. Never cache failures."""
+
+    def __init__(self, capacity=128, ttl=60):
+        self.capacity = capacity
+        self.ttl = ttl
+        self.entries = OrderedDict()
+        self.pending = {}
+        self.lock = Lock()
+
+    def resolve(self, chain, question):
+        with self.lock:
+            entry = self.entries.get(question)
+            if entry and entry[0] > monotonic():
+                self.entries.move_to_end(question)
+                QUERY_COUNT.labels("hit").inc()
+                return entry[1]
+            pending = self.pending.get(question)
+            owner = pending is None
+            if owner:
+                pending = self.pending[question] = Future()
+
+        if not owner:
+            QUERY_COUNT.labels("shared").inc()
+            return pending.result()
+
+        try:
+            QUERY_COUNT.labels("inference").inc()
+            result = query_rag_chain(chain, question)
+            if not result["answer"].strip():
+                raise ValueError("Empty RAG answer")
+            with self.lock:
+                self.entries[question] = (monotonic() + self.ttl, result)
+                self.entries.move_to_end(question)
+                if len(self.entries) > self.capacity:
+                    self.entries.popitem(last=False)
+            pending.set_result(result)
+            return result
+        except Exception as exc:
+            pending.set_exception(exc)
+            raise
+        finally:
+            with self.lock:
+                del self.pending[question]
 
 
 @asynccontextmanager
@@ -76,6 +130,7 @@ async def lifespan(app: FastAPI):
     )
 
     app.state.model_name = model_name
+    app.state.query_cache = QueryCache()
 
     try:
         yield
@@ -122,7 +177,7 @@ def health(request: Request):
 @app.post("/query")
 def query(payload: QueryRequest, request: Request):
     try:
-        result = query_rag_chain(
+        result = request.app.state.query_cache.resolve(
             request.app.state.rag_chain,
             payload.question,
         )
@@ -146,7 +201,11 @@ def query(payload: QueryRequest, request: Request):
         }
 
     except Exception as exc:
-        logger.exception("RAG query failed")
+        logger.error(
+            "RAG query failed: type=%s upstream_status=%s",
+            type(exc).__name__,
+            getattr(exc, "status_code", "unknown"),
+        )
 
         raise HTTPException(
             status_code=500,

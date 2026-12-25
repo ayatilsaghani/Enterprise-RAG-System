@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from time import sleep
 from unittest.mock import Mock
 
 import pytest
@@ -156,3 +158,45 @@ def test_metrics(client):
     assert "http_requests_total" in response.text
     assert "http_request_duration_seconds" in response.text
     assert 'handler="/health"' in response.text
+
+
+def test_repeated_load(client, monkeypatch):
+    def generate(chain, question):
+        sleep(0.1)
+        return {"answer": "87 collaborateurs", "source_documents": []}
+
+    generate_mock = Mock(side_effect=generate)
+    monkeypatch.setattr(api, "query_rag_chain", generate_mock)
+
+    def post(_):
+        response = client.post("/query", json={"question": "Effectif ?"})
+        assert response.status_code == 200
+        assert response.json()["answer"] == "87 collaborateurs"
+
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        list(pool.map(post, range(200)))
+    generate_mock.assert_called_once()
+    metrics = client.get("/metrics").text
+    assert 'rag_queries_total{outcome="inference"}' in metrics
+    assert 'rag_queries_total{outcome="hit"}' in metrics
+
+
+def test_cache_lifetime_and_failures(monkeypatch):
+    clock = Mock(return_value=0)
+    monkeypatch.setattr(api, "monotonic", clock)
+    result = {"answer": "valid", "source_documents": []}
+    generate = Mock(side_effect=[RuntimeError(), {"answer": ""}] + [result] * 4)
+    monkeypatch.setattr(api, "query_rag_chain", generate)
+    cache = api.QueryCache(capacity=1, ttl=60)
+    with pytest.raises(RuntimeError):
+        cache.resolve(None, "A")
+    with pytest.raises(ValueError):
+        cache.resolve(None, "A")
+    assert cache.resolve(None, "A") == result
+    assert cache.resolve(None, "A") == result
+    assert generate.call_count == 3
+    clock.return_value = 60
+    cache.resolve(None, "A")
+    cache.resolve(None, "B")
+    cache.resolve(None, "A")
+    assert generate.call_count == 6
