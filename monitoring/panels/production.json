@@ -184,7 +184,8 @@
                 "value": 5
               }
             ]
-          }
+          },
+          "noValue": "Aucune requête sur 5 min"
         },
         "overrides": []
       }
@@ -368,7 +369,7 @@
     {
       "id": 9,
       "title": "Alertes actives",
-      "type": "timeseries",
+      "type": "stat",
       "datasource": {
         "type": "prometheus",
         "uid": "enterprise-rag-prom"
@@ -382,13 +383,13 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ALERTS{alertname=~\"Rag.*\"}",
-          "legendFormat": "{{alertname}} · {{alertstate}}",
+          "expr": "count(ALERTS{alertname=~\"Rag.*\",alertstate=\"firing\"}) or vector(0)",
+          "legendFormat": "Alertes déclenchées",
           "datasource": {
             "type": "prometheus",
             "uid": "enterprise-rag-prom"
           },
-          "instant": false
+          "instant": true
         }
       ],
       "fieldConfig": {
@@ -401,6 +402,10 @@
               {
                 "color": "green",
                 "value": null
+              },
+              {
+                "value": 1,
+                "color": "red"
               }
             ]
           }

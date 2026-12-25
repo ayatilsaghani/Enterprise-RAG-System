@@ -3,6 +3,8 @@
 Projet académique d'intelligence artificielle et de DevOps réalisé dans
 le cadre des études à l'EMSI.
 
+[Pipeline GitHub Actions](https://github.com/ayatilsaghani/Enterprise-RAG-System/actions) · [Installation](#installation-locale) · [Résultats](#résultats-vérifiés-du-25-décembre-2026)
+
 ## Présentation
 
 Enterprise RAG System est une application de questions-réponses
@@ -90,6 +92,7 @@ Enterprise-RAG-System/
 |-- .github/
 |   |-- workflows/
 |       |-- ci.yml
+|-- scripts/experiences_tp.py
 |-- tests/
 |-- evaluation_data/
 |-- performance_tests/
@@ -302,36 +305,29 @@ Les jetons ACR doivent être renouvelés avant leur expiration.
 La consommation Azure doit être surveillée et la limite de dépenses
 de l'abonnement étudiant doit rester activée.
 
-## Résultats historiques avant unification du pipeline
+## Résultats vérifiés du 25 décembre 2026
 
-Les archives locales précédentes donnent un P95 de 59 ms sur 500 requêtes /health et de 407 ms sur seulement 5 requêtes /query. Les 4 questions RAGAS ont obtenu une fidélité de 1,00 et une pertinence moyenne de 0,838. Ces résultats ne valident pas le nouveau scénario de 200 requêtes.
+| Exécution | Observation | Décision |
+|---|---|---|
+| [12](https://github.com/ayatilsaghani/Enterprise-RAG-System/actions/runs/51852022439) | 170 erreurs sur 200 requêtes | Déploiement bloqué par JMeter |
+| [13](https://github.com/ayatilsaghani/Enterprise-RAG-System/actions/runs/51853990571) | 6 jobs réussis en 16 min 22 s | Image publiée sur Azure |
+| [14](https://github.com/ayatilsaghani/Enterprise-RAG-System/actions/runs/51859687022) | Contrôles logiciels réussis, quota Groq épuisé (HTTP 429) | Exécution interrompue avant JMeter |
 
-| Vérification | Résultat |
-|---|---|
-| Tests automatisés | Réussis |
-| Qualité du code | Validée |
-| Évaluation RAG | Exécutée |
-| Construction Docker | Réussie |
-| Tests JMeter | Réussis |
-| GitHub Actions CI/CD | Success - Run #8 |
-| Durée du pipeline final | 12 min 36 s |
-| Déploiement Azure | Succeeded |
-| Endpoint /health | Healthy |
-| Endpoint /query | Test fonctionnel réussi |
+Le déploiement 13 reste la référence. Sur 200 répétitions de la même question, JMeter a mesuré un P95 de 3 ms et zéro erreur. Une seule génération a été nécessaire, une requête a partagé son résultat et 198 ont utilisé le cache. Sur /health, le P95 était de 2 ms pour 500 requêtes. Ces chiffres ne mesurent pas le coût de 200 questions distinctes.
 
-### Exemple de réponse obtenue sur Azure
+Sur le poste local, 72 tests passent avec 96,85 % de couverture. La configuration k=4 atteint 83,79 % de pertinence contre 79,54 % pour k=1. La fidélité vaut 100 % dans les deux cas. L’alias champion local désigne k=4. Ces résultats ne remplacent pas le contrôle RAGAS dans GitHub Actions.
 
-Question :
+### Reproduire les expériences sans consommer de quota
 
-Combien de collaborateurs compte Nova Atlas Technologies ?
+Depuis VS Code, choisir **Terminal → Exécuter la tâche → TP - Expériences de blocage hors ligne** ou utiliser la commande suivante.
 
-Réponse :
+```powershell
+python scripts/experiences_tp.py
+```
 
-Nova Atlas Technologies compte 87 collaborateurs.
+Le script utilise des fichiers temporaires pour tester Ruff, Black et Pytest. Il soumet aussi des rapports synthétiques aux validateurs SonarQube et JMeter. Le code de sortie 1 est attendu pour un cas rejeté. Le script complet réussit uniquement si chaque décision correspond à la règle. Il ne lance aucun déploiement.
 
-Source : Document_Test_RAG.pdf, page 1.
-
-Modèle : openai/gpt-oss-20b.
+Avant une nouvelle tentative du job training, prévoir un quota suffisant pour les deux évaluations RAGAS et les contrôles après publication. Une seule requête disponible ne suffit pas. Vérifier ensuite que /health indique le top_k et que la page HTML répond. La version 13 expose encore les métadonnées JSON à la racine.
 
 ## Limites et perspectives
 
