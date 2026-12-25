@@ -51,7 +51,7 @@ PERSIST_DIRECTORY = os.path.join(os.getcwd(), "chroma_db")
 COLLECTION_NAME = "enterprise_docs"
 
 # Number of chunks to retrieve per query.
-RETRIEVER_TOP_K = 4
+RETRIEVER_TOP_K = int(os.getenv("RETRIEVER_TOP_K", "4"))
 
 # ---------------------------------------------------------------------------
 # Prompting

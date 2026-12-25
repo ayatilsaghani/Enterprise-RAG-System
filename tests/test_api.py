@@ -200,3 +200,10 @@ def test_cache_lifetime_and_failures(monkeypatch):
     cache.resolve(None, "B")
     cache.resolve(None, "A")
     assert generate.call_count == 6
+
+
+def test_browser_home(client):
+    response = client.get("/", headers={"Accept": "text/html"})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "fetch('/query'" in response.text

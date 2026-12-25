@@ -1,0 +1,48 @@
+﻿<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Enterprise RAG · Assistant documentaire</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f7fa;color:#142e43;font:16px/1.55 system-ui,sans-serif}
+main,header{width:min(840px,92%);margin:auto}header{display:flex;align-items:center;gap:12px;padding:24px 0;border-bottom:1px solid #cfdee8}
+strong{letter-spacing:.04em}a{color:#086861;margin-left:auto}main{padding:7vh 0}
+small{color:#00756b;font-weight:700;letter-spacing:.09em}h1{font-size:clamp(30px,5vw,48px);letter-spacing:-.04em;line-height:1.1;margin:16px 0}
+p{color:#425c70}form,section{padding:clamp(16px,4vw,30px);background:white;border:1px solid #d1dfe7;border-radius:18px;margin-top:24px}
+textarea{display:block;font:inherit;width:100%;padding:14px;margin:12px 0;border:1px solid #8ba2b1;border-radius:10px;resize:vertical;color:inherit}
+button{font:inherit;border:0;background:#00675f;color:white;padding:12px 22px;border-radius:10px;cursor:pointer}
+button:disabled{opacity:.6}#answer{white-space:pre-wrap;overflow-wrap:anywhere}h2{margin:0;font-size:20px}footer{font-size:14px;color:#4b6375}
+</style>
+<header><strong>Enterprise RAG</strong><a href="/docs">Documentation API ↗</a></header>
+<main>
+<small>ASSISTANT DOCUMENTAIRE</small>
+<h1>Interrogez le document</h1>
+<p>Posez une question sur Nova Atlas Technologies. Les passages consultés sont indiqués sous la réponse.</p>
+<form>
+<label for="q"><b>Votre question</b></label>
+<textarea id="q" rows="3" required maxlength="2000" placeholder="Combien de collaborateurs compte Nova Atlas Technologies ?"></textarea>
+<button>Obtenir une réponse</button>
+</form>
+<section hidden aria-live="polite"><h2>Réponse</h2><p id="answer"></p><footer></footer></section>
+</main>
+<script>
+const el=s=>document.querySelector(s);
+el('form').onsubmit=async e=>{
+ e.preventDefault();
+ const question=el('#q').value.trim();
+ if(!question){el('#q').focus();return}
+ el('button').disabled=true;
+ el('section').hidden=false;
+ el('footer').textContent='';
+ el('#answer').textContent='Recherche dans le document…';
+ try{
+  const res=await fetch('/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question})});
+  if(!res.ok)throw Error();
+  const data=await res.json();
+  el('#answer').textContent=data.answer;
+  el('footer').textContent=[data.model,...data.sources.map(s=>s.source+' · page '+s.page)].join('  /  ');
+ }catch{el('#answer').textContent='La réponse est indisponible. Réessayez dans quelques instants.'}
+ finally{el('button').disabled=false}
+};
+</script>
+</html>

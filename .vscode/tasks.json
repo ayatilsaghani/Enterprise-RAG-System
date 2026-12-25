@@ -1,6 +1,20 @@
-﻿{
+{
   "version": "2.0.0",
   "tasks": [
+    {
+      "label": "TP - Comparer les configurations RAG",
+      "type": "process",
+      "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+      "args": ["select_champion.py"],
+      "problemMatcher": []
+    },
+    {
+      "label": "TP - MLflow local",
+      "type": "process",
+      "command": "${workspaceFolder}\\.venv\\Scripts\\mlflow.exe",
+      "args": ["ui", "--backend-store-uri", "sqlite:///mlflow.db", "--host", "127.0.0.1", "--port", "5000"],
+      "problemMatcher": []
+    },
     {
       "label": "TP - Ruff",
       "type": "process",
@@ -40,6 +54,7 @@
         "--cov=rag_pipeline",
         "--cov=api",
         "--cov=evaluate_rag",
+        "--cov=select_champion",
         "--cov-fail-under=80",
         "--cov-report=term-missing",
         "--cov-report=xml",

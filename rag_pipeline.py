@@ -82,12 +82,16 @@ def _format_docs_for_prompt(docs: list[Document]) -> str:
 
 
 def build_rag_chain(
-    vectorstore: Chroma, groq_api_key: str, model_name: str = "openai/gpt-oss-20b"
+    vectorstore: Chroma,
+    groq_api_key: str,
+    model_name: str = "openai/gpt-oss-20b",
+    *,
+    top_k: int | None = None,
 ):
     """
     Construct the full RAG chain using LCEL and Groq API.
     """
-    retriever_k = getattr(config, "RETRIEVER_TOP_K", 4)
+    retriever_k = config.RETRIEVER_TOP_K if top_k is None else top_k
     temp = getattr(config, "LLM_TEMPERATURE", 0.2)
     sys_prompt = getattr(
         config,

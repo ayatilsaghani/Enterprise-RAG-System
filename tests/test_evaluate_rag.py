@@ -175,3 +175,10 @@ def test_evaluation_cannot_hide_bad_rows(mock_evaluation, values):
     )
     with pytest.raises(RuntimeError, match="Incomplete RAGAS|RAGAS Quality Gate"):
         evaluate_rag.main()
+
+
+def test_cosine_roundoff(mock_evaluation):
+    mock_evaluation.evaluation_result.to_pandas.return_value = pd.DataFrame(
+        {"faithfulness": [1.0] * 4, "answer_relevancy": [1.0000000000000002] * 4}
+    )
+    assert evaluate_rag.main()["answer_relevancy"] == 1.0

@@ -44,7 +44,13 @@ class UploadedPDF(BytesIO):
         self.name = path.name
 
 
-def main():
+class GateRejected(RuntimeError):
+    """Valid evaluation, but scores below threshold."""
+
+
+def main(*, top_k=None, output=None):
+    output = output or RESULTS_DIR
+    top_k = config.RETRIEVER_TOP_K if top_k is None else top_k
     load_dotenv(BASE_DIR / ".env")
 
     api_key = os.getenv("GROQ_API_KEY")
@@ -56,7 +62,7 @@ def main():
     if not PDF_PATH.is_file():
         raise FileNotFoundError(PDF_PATH)
 
-    RESULTS_DIR.mkdir(exist_ok=True)
+    output.mkdir(exist_ok=True)
 
     print("\n=== Building RAG pipeline ===")
 
@@ -73,6 +79,7 @@ def main():
         vectorstore,
         groq_api_key=api_key,
         model_name=model_name,
+        top_k=top_k,
     )
 
     samples = []
@@ -99,7 +106,7 @@ def main():
 
     dataset = EvaluationDataset.from_list(samples)
 
-    (RESULTS_DIR / "ragas_samples.json").write_text(
+    (output / "ragas_samples.json").write_text(
         json.dumps(samples, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
@@ -135,12 +142,17 @@ def main():
     dataframe = results.to_pandas()
 
     dataframe.to_csv(
-        RESULTS_DIR / "ragas_results.csv",
+        output / "ragas_results.csv",
         index=False,
         encoding="utf-8-sig",
     )
 
-    scores = dataframe[["faithfulness", "answer_relevancy"]]
+    return record_scores(dataframe, output, model_name, top_k, samples)
+
+
+def record_scores(dataframe, output, model_name, top_k, samples):
+    # Cosine similarity can exceed 1 by a few floating-point units.
+    scores = dataframe[["faithfulness", "answer_relevancy"]].round(14)
 
     if scores.empty or len(scores) != len(samples) or scores.isna().any().any():
         raise RuntimeError("Incomplete RAGAS evaluation.")
@@ -153,19 +165,20 @@ def main():
         "answer_relevancy": float(scores["answer_relevancy"].mean()),
         "number_of_questions": len(samples),
         "model": model_name,
+        "top_k": top_k,
     }
 
-    (RESULTS_DIR / "ragas_summary.json").write_text(
+    (output / "ragas_summary.json").write_text(
         json.dumps(summary, indent=2),
         encoding="utf-8",
     )
 
     # MLflow experiment tracking
-    mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", "http://127.0.0.1:5000"))
+    mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"))
 
-    mlflow.set_experiment("Enterprise-RAG-Evaluation")
+    mlflow.set_experiment("Enterprise-RAG-Selection")
 
-    with mlflow.start_run(run_name="RAGAS-Evaluation"):
+    with mlflow.start_run(run_name=f"RAGAS-k{top_k}") as run:
 
         mlflow.log_params(
             {
@@ -174,7 +187,7 @@ def main():
                 "embedding_model": config.HUGGINGFACE_EMBEDDING_MODEL,
                 "chunk_size": config.CHUNK_SIZE,
                 "chunk_overlap": config.CHUNK_OVERLAP,
-                "retriever_top_k": config.RETRIEVER_TOP_K,
+                "retriever_top_k": top_k,
                 "temperature": config.LLM_TEMPERATURE,
                 "number_of_questions": len(samples),
                 "answer_relevancy_strictness": 1,
@@ -191,11 +204,11 @@ def main():
         )
 
         # Save evaluation artifacts
-        mlflow.log_artifact(str(RESULTS_DIR / "ragas_results.csv"))
+        mlflow.log_artifact(str(output / "ragas_results.csv"))
 
-        mlflow.log_artifact(str(RESULTS_DIR / "ragas_summary.json"))
+        mlflow.log_artifact(str(output / "ragas_summary.json"))
 
-        mlflow.log_artifact(str(RESULTS_DIR / "ragas_samples.json"))
+        mlflow.log_artifact(str(output / "ragas_samples.json"))
 
         print("Evaluation successfully logged to MLflow.")
 
@@ -204,7 +217,7 @@ def main():
             MIN_FAITHFULNESS <= summary["faithfulness"] <= 1.0
             and MIN_ANSWER_RELEVANCY <= summary["answer_relevancy"] <= 1.0
         ):
-            raise RuntimeError(
+            raise GateRejected(
                 "RAGAS Quality Gate FAILED: evaluation scores below threshold "
                 "or invalid."
             )
@@ -213,7 +226,8 @@ def main():
 
     print("\n=== FINAL RESULTS ===")
     print(json.dumps(summary, indent=2))
-    print(f"\nReports saved in: {RESULTS_DIR}")
+    print(f"\nReports saved in: {output}")
+    return dict(summary, run_id=run.info.run_id)
 
 
 if __name__ == "__main__":

@@ -12,11 +12,13 @@ from uuid import uuid4
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
 from langchain_chroma import Chroma
 from prometheus_client import Counter
 from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, StringConstraints
 
+import config
 from document_processor import process_uploaded_files
 from rag_pipeline import (
     build_rag_chain,
@@ -152,7 +154,9 @@ Instrumentator(
 
 
 @app.get("/")
-def root():
+def root(request: Request):
+    if "text/html" in request.headers.get("accept", ""):
+        return FileResponse(BASE_DIR / "web" / "index.html")
     return {
         "application": "Enterprise RAG API",
         "version": "1.0.0",
@@ -170,6 +174,7 @@ def health(request: Request):
 
     return {
         "status": "healthy",
+        "top_k": config.RETRIEVER_TOP_K,
         "model": request.app.state.model_name,
     }
 

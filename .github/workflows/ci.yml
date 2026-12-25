@@ -82,6 +82,7 @@ jobs:
             --cov=rag_pipeline \
             --cov=api \
             --cov=evaluate_rag \
+            --cov=select_champion \
             --cov-fail-under=80 \
             --cov-report=xml \
             --junitxml=pytest-report.xml
@@ -113,7 +114,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: ci-test-reports
       - run: pip install "$(grep '^pysonar==' requirements-evaluation.txt)"
@@ -202,6 +203,8 @@ jobs:
         run: docker rm -f sonar-ci || true
 
   training:
+    outputs:
+      top_k: ${{ steps.selection.outputs.top_k }}
     needs: sonarqube
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -236,7 +239,8 @@ jobs:
           fi
           echo "Evaluation PDF found."
 
-      - name: Run RAGAS Evaluation and MLflow Tracking
+      - name: Compare RAGAS candidates and assign MLflow champion
+        id: selection
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           MLFLOW_TRACKING_URI: sqlite:///mlflow.db.ci
@@ -246,8 +250,9 @@ jobs:
             exit 1
           fi
 
-          python evaluate_rag.py
-          jq -r '"### RAGAS\n- Faithfulness: \(.faithfulness)\n- Answer relevancy: \(.answer_relevancy)\n- Questions: \(.number_of_questions)"' evaluation_results/ragas_summary.json >> "$GITHUB_STEP_SUMMARY"
+          python select_champion.py
+          echo "top_k=$(jq -er .top_k evaluation_results/champion.json)" >> "$GITHUB_OUTPUT"
+          jq -r '"### RAGAS champion\n- Top K: \(.top_k)\n- MLflow version: \(.version)\n- Faithfulness: \(.faithfulness)\n- Answer relevancy: \(.answer_relevancy)\n- Questions: \(.number_of_questions)"' evaluation_results/champion.json >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload RAGAS and MLflow Reports
         if: always()
@@ -258,6 +263,7 @@ jobs:
             evaluation_results/
             mlflow.db.ci
             mlartifacts/
+            mlruns/
           retention-days: 14
           if-no-files-found: warn
 
@@ -282,13 +288,17 @@ jobs:
           fi
 
       - name: Build Docker Image
-        run: docker build -t enterprise-rag:ci .
+        env:
+          TOP_K: ${{ needs.training.outputs.top_k }}
+        run: |
+          [[ "$TOP_K" == 1 || "$TOP_K" == 4 ]]
+          docker build --build-arg "RETRIEVER_TOP_K=$TOP_K" -t enterprise-rag:ci .
 
       - name: Validate Docker Dependencies
         run: docker run --rm enterprise-rag:ci python -m pip check
 
       - name: Select Java 17 for JMeter
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -319,6 +329,8 @@ jobs:
             enterprise-rag:ci
 
       - name: Wait for API Health Check
+        env:
+          TOP_K: ${{ needs.training.outputs.top_k }}
         shell: bash
         run: |
           set -euo pipefail
@@ -326,7 +338,8 @@ jobs:
           ready=false
 
           for i in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:8000/health; then
+            if curl -fsS http://127.0.0.1:8000/health |
+              jq -e '.status == "healthy" and .model == env.GROQ_MODEL and (.top_k | tostring) == env.TOP_K'; then
               ready=true
               break
             fi
@@ -416,7 +429,7 @@ jobs:
       AZURE_RESOURCE_GROUP: rg-enterprise-rag
 
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: validated-image
       - name: Verify tested image before Azure login
@@ -444,7 +457,7 @@ jobs:
         run: docker run --rm enterprise-rag:ci python -m pip check
 
       - name: Login to Azure
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -653,6 +666,7 @@ jobs:
 
           test "$ready" = "true"
 
+          curl -fsS --max-time 30 -H "Accept: text/html" "$url/" | grep "Enterprise RAG" > /dev/null
           curl -fsS --max-time 30 "$url/metrics" | grep http_requests_total > /dev/null
           curl -fsS --max-time 120 \
             -X POST "$url/query" \

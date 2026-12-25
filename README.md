@@ -74,6 +74,9 @@ Enterprise-RAG-System/
 |-- document_processor.py
 |-- rag_pipeline.py
 |-- evaluate_rag.py
+|-- select_champion.py
+|-- web/index.html
+|-- .vscode/tasks.json
 |-- requirements.txt
 |-- requirements-runtime.txt
 |-- requirements-dev.txt
@@ -92,7 +95,11 @@ Enterprise-RAG-System/
 |-- performance_tests/
 |-- monitoring/
 |   |-- prometheus.yml
-|   |-- grafana-dashboard.json
+|   |-- alerts.yml
+|   |-- azure.yml
+|   |-- grafana/
+|   |-- panels/production.json
+|   |-- start-azure.ps1
 |-- README.md
 ```
 
@@ -151,6 +158,8 @@ python -m uvicorn api:app --host 0.0.0.0 --port 8000
 | /query | POST | Question-réponse RAG |
 | /metrics | GET | Métriques de monitoring |
 
+Un navigateur demandant du HTML sur `/` reçoit la page de questions-réponses pour le PDF de référence. Les clients JSON conservent les métadonnées FastAPI. Streamlit reste disponible séparément pour importer des documents.
+
 ## Tests et qualité
 
 Installer les dépendances de développement :
@@ -174,7 +183,7 @@ avec un seuil minimal de 80 %, ainsi que l'analyse SonarQube.
 
 ```powershell
 python -m pip install -r requirements-evaluation.txt
-python evaluate_rag.py
+python select_champion.py
 ```
 
 RAGAS permet notamment de mesurer :
@@ -182,7 +191,37 @@ RAGAS permet notamment de mesurer :
 - Faithfulness : fidélité des réponses au contexte.
 - Answer relevancy : pertinence des réponses aux questions.
 
-MLflow assure le suivi des expériences et des résultats.
+### Sélection du champion dans MLflow
+
+Un seul LLM Groq, GPT-OSS-20B, est utilisé pour générer et juger les réponses. Deux configurations sont comparées sur les quatre mêmes questions. Elles récupèrent respectivement quatre passages et un passage au maximum. Si le PDF produit un seul passage, les contextes peuvent être identiques.
+
+Chaque candidat doit atteindre 0,80 sur chaque moyenne. Le meilleur total fidélité + pertinence gagne. À égalité, la fidélité départage les candidats, puis la configuration à quatre passages est conservée. Une erreur technique interrompt le job. Si aucun candidat ne passe, aucune nouvelle version ne reçoit le titre de champion.
+
+La version MLflow référence les rapports de la configuration retenue. Elle ne contient pas les poids du LLM distant. Le registre Enterprise-RAG-Configuration porte l’alias champion dès la sélection RAGAS, avant les contrôles de performance. La CI utilise sa propre base SQLite par exécution. La sélection compare les deux candidats du run courant, sans historique partagé avec le PC. Docker reçoit le top_k gagnant via le job training.
+
+Depuis VS Code, les tâches **TP - Comparer les configurations RAG** et **TP - MLflow local** lancent respectivement la comparaison et [MLflow](http://127.0.0.1:5000). Le dossier Python ne doit pas porter le nom mlflow, qui masquerait la bibliothèque.
+
+| Élément | Emplacement |
+|---|---|
+| Expériences locales | `mlflow.db` et dossier `mlruns/` |
+| Anciens artefacts du serveur local | `mlartifacts/` |
+| Résultats par configuration | `evaluation_results/k4/` et `evaluation_results/k1/` |
+| Sélection du run | `evaluation_results/champion.json` |
+| Base CI et rapports | Artefact GitHub `ragas-mlflow-reports` |
+
+### Artefacts du pipeline validé
+
+Le [run 13](https://github.com/ayatilsaghani/Enterprise-RAG-System/actions/runs/51853990571) du commit a8d302a précède la comparaison automatique et la page web FastAPI. Ses six jobs ont réussi. Dans le résumé GitHub Actions, ouvrir **Artifacts** en étant connecté. Les rapports sont conservés 14 jours, l’image un jour.
+
+| Artefact | Contenu |
+|---|---|
+| ci-test-reports | Couverture et résultats Pytest |
+| sonar-analysis-reports | Mesures SonarQube et rapports XML |
+| ragas-mlflow-reports | Mesures RAGAS, réponses et base MLflow |
+| enterprise-rag-performance-reports | Rapports HTML, JTL et compteurs de cache |
+| validated-image | Image Docker testée, transférée au job deploy |
+
+GitHub Actions orchestre les jobs. Le projet ne dépend pas de n8n.
 
 Les scores constituent des mesures sur le jeu de données
 d'évaluation et ne garantissent pas une absence totale d'erreurs.
@@ -219,7 +258,7 @@ Le workflow unique `.github/workflows/ci.yml` remplace les anciens workflows ind
 - Une pull request vers `main` exécute Ruff, Black, Pytest (couverture minimale de 80 %) et SonarQube éphémère. Son historique est perdu après chaque exécution. En complément du Quality Gate natif, le pipeline vérifie les mesures du projet entier (couverture ≥ 80 %, duplication ≤ 3 %, zéro bug et zéro vulnérabilité). Ce périmètre diffère du nouveau code demandé page 17 du TP. Un serveur persistant avec une analyse de référence est nécessaire pour suivre les différences entre versions dans cette architecture.
 - Dans **Actions → Enterprise RAG CI-CD → Run workflow**, choisir `main` et laisser `deploy` décoché pour tester jusqu'à JMeter. Les étapes RAG consomment le quota Groq.
 - **Chaque push sur main déploie automatiquement** si tous les contrôles passent. Un lancement manuel sur main avec `deploy` coché produit le même effet.
-- Le job `training` évalue le RAG sur le PDF de référence et enregistre les paramètres et scores dans MLflow. Fidélité et pertinence doivent chacune atteindre 0,80. Le LLM externe conserve ses poids.
+- Le job `training` compare deux configurations du RAG sur le PDF de référence et enregistre les paramètres et scores dans MLflow. Fidélité et pertinence doivent chacune atteindre 0,80. Le LLM externe conserve ses poids.
 - JMeter teste /health (500 requêtes) puis POST /query (20 utilisateurs, montée en 5 s, 10 boucles, 200 requêtes sur la même question). Pour chaque rapport, P95 ≤ 500 ms et erreurs ≤ 1 %. Sur /query, 2 erreurs sont tolérées, 3 bloquent le déploiement. Vérifier le quota Groq avant le lancement. Le scénario démarre à froid. Sur le PDF fixe de cette API, les requêtes identiques simultanées partagent une génération. Chaque processus conserve jusqu'à 128 réponses pendant 60 secondes, sans mémoriser les exceptions ni les réponses vides. Ce test mesure le trafic répétitif, pas la capacité à générer 200 réponses indépendantes. Le fichier query-metrics.txt distingue les générations (inference), les attentes partagées (shared) et les réponses réutilisées (hit). RAGAS évalue séparément quatre questions sans ce cache.
 - Avant la connexion à Azure, le pipeline compare l'identifiant de l'image Docker reçue avec celui de l'image testée par JMeter. Les contrôles après déploiement vérifient /health, /metrics et /query. Le workflow vérifie aussi le modèle annoncé par /health et la suppression de la règle IP temporaire, même après un échec des tests. Un échec après publication est signalé sans retour automatique à la version précédente.
 
@@ -229,19 +268,17 @@ Les artefacts contiennent les rapports Pytest, Sonar, RAGAS/MLflow et JMeter (14
 
 ### Surveillance Azure depuis VS Code
 
-Par défaut, Prometheus surveille l'API locale. Depuis une IP autorisée et une session Azure CLI connectée, lancer dans PowerShell à la racine du dépôt :
+Avec Docker Desktop et Azure CLI connectés, exécuter depuis la racine du dépôt :
 
 ```powershell
-$fqdn = az containerapp show -g rg-enterprise-rag -n enterprise-rag-api --query properties.configuration.ingress.fqdn -o tsv
-if (!$fqdn) { throw "Hôte Azure introuvable" }
-ConvertTo-Json -InputObject @(@{targets=@($fqdn)}) -Depth 4 | Set-Content monitoring/azure-targets.json -Encoding ascii
-$env:PROMETHEUS_CONFIG = "azure.yml"
-docker compose up -d --no-deps prometheus grafana
+.\monitoring\start-azure.ps1
 ```
+
+Le script récupère le nom de domaine, démarre uniquement Prometheus et Grafana et attend la première collecte HTTPS réussie. Il conserve les restrictions réseau Azure. Une erreur HTTP 403 signifie que la collecte est refusée. Vérifier la règle student-access et l’adresse de sortie de Docker. Une alerte RagUnavailable indique un échec de collecte, qui peut aussi venir du réseau.
 
 Vérifier [Targets](http://localhost:9090/targets) et [Alerts](http://localhost:9090/alerts). La collecte toutes les 15 secondes peut maintenir une instance Azure active. Les alertes couvrent l'indisponibilité pendant 1 minute, le P95 de /query supérieur à 500 ms et les erreurs 5xx au-dessus de 5 % pendant 2 minutes. Aucun canal de notification externe n'est configuré.
 
-Dans [Grafana](http://localhost:3000), utiliser la source Prometheus `http://prometheus:9090` et importer `monitoring/grafana-dashboard.json` en associant cette source. Pour revenir en local, exécuter `Remove-Item Env:PROMETHEUS_CONFIG` puis `docker compose up -d`.
+Le [tableau de bord Grafana](http://localhost:3000/d/enterprise-rag-live) et sa source Enterprise RAG Metrics sont chargés automatiquement. Les panneaux de latence nécessitent du trafic sur /query. Pour suspendre la collecte, utiliser `docker compose stop prometheus grafana`. Pour revenir en local, lancer `docker compose up -d` sans variable PROMETHEUS_CONFIG.
 
 ## Déploiement Azure
 

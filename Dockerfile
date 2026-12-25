@@ -32,6 +32,10 @@ COPY --chown=appuser:appuser \
     evaluation_data/Document_Test_RAG.pdf \
     ./evaluation_data/Document_Test_RAG.pdf
 
+ARG RETRIEVER_TOP_K=4
+ENV RETRIEVER_TOP_K=${RETRIEVER_TOP_K}
+COPY --chown=appuser:appuser web/index.html ./web/index.html
+
 USER appuser
 
 EXPOSE 8000 8501
