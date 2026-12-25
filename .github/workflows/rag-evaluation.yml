@@ -1,0 +1,66 @@
+name: Enterprise RAG - RAGAS Evaluation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rag-evaluation:
+    name: RAGAS and MLflow Evaluation
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements-runtime.txt
+            requirements-evaluation.txt
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-runtime.txt
+          python -m pip install -r requirements-evaluation.txt
+          python -m pip check
+
+      - name: Verify Evaluation PDF
+        run: |
+          if [ ! -f "evaluation_data/Document_Test_RAG.pdf" ]; then
+            echo "Evaluation PDF is missing."
+            exit 1
+          fi
+          echo "Evaluation PDF found."
+
+      - name: Run RAGAS Evaluation and MLflow Tracking
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_MODEL: openai/gpt-oss-20b
+          MLFLOW_TRACKING_URI: sqlite:///mlflow.db.ci
+        run: |
+          if [ -z "$GROQ_API_KEY" ]; then
+            echo "GROQ_API_KEY secret is missing."
+            exit 1
+          fi
+
+          python evaluate_rag.py
+
+      - name: Upload RAGAS and MLflow Reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ragas-mlflow-reports
+          path: |
+            evaluation_results/
+            mlflow.db.ci
+            mlartifacts/
+          retention-days: 14
+          if-no-files-found: warn

@@ -1,0 +1,124 @@
+name: Enterprise RAG - SonarQube Analysis
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "*.py"
+      - "tests/**"
+      - "sonar-project.properties"
+      - "requirements*.txt"
+      - ".github/workflows/sonar-analysis.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  sonar-analysis:
+    name: SonarQube Code Analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-runtime.txt
+          python -m pip install -r requirements-dev.txt
+          python -m pip install -r requirements-evaluation.txt
+          python -m pip check
+
+      - name: Run Tests and Generate Coverage
+        run: |
+          python -m pytest tests -v \
+            --cov=app \
+            --cov=config \
+            --cov=document_processor \
+            --cov=rag_pipeline \
+            --cov=api \
+            --cov-fail-under=80 \
+            --cov-report=xml \
+            --junitxml=pytest-report.xml
+
+      - name: Start SonarQube
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo sysctl -w vm.max_map_count=524288
+
+          docker run -d \
+            --name sonar-ci \
+            --ulimit nofile=131072:131072 \
+            --ulimit nproc=8192:8192 \
+            -p 127.0.0.1:9000:9000 \
+            sonarqube:community
+
+          status=""
+          for i in $(seq 1 90); do
+            status=$(curl -fsS http://localhost:9000/api/system/status \
+              | jq -r '.status' || true)
+
+            if [ "$status" = "UP" ]; then
+              break
+            fi
+            sleep 10
+          done
+
+          if [ "$status" != "UP" ]; then
+            docker logs --tail 60 sonar-ci
+            exit 1
+          fi
+
+      - name: Generate SonarQube Token
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          password="CiAa1!$(openssl rand -hex 24)"
+
+          curl -fsS -u admin:admin \
+            -X POST http://localhost:9000/api/users/change_password \
+            --data-urlencode "login=admin" \
+            --data-urlencode "previousPassword=admin" \
+            --data-urlencode "password=$password"
+
+          SONAR_TOKEN=$(curl -fsS -u "admin:$password" \
+            -X POST http://localhost:9000/api/user_tokens/generate \
+            --data-urlencode "name=github-actions-sonar" \
+            | jq -er '.token')
+
+          echo "::add-mask::$SONAR_TOKEN"
+          echo "SONAR_TOKEN=$SONAR_TOKEN" >> "$GITHUB_ENV"
+
+      - name: Run SonarQube Analysis
+        env:
+          SONAR_HOST_URL: http://localhost:9000
+        run: |
+          pysonar \
+            --sonar-host-url=http://localhost:9000 \
+            --sonar-project-key=enterprise-rag-system
+
+      - name: Upload SonarQube Reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sonar-analysis-reports
+          path: |
+            .scannerwork/
+            coverage.xml
+            pytest-report.xml
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Stop SonarQube
+        if: always()
+        run: docker rm -f sonar-ci || true

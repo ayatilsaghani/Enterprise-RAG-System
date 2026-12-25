@@ -1,0 +1,275 @@
+name: Enterprise RAG - Azure CD
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Confirm deployment to Azure"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    name: Build, Deploy and Validate on Azure
+    if: ${{ inputs.deploy == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    env:
+      AZURE_ACR_NAME: acrayarag32355
+      AZURE_CONTAINER_APP: enterprise-rag-api
+      AZURE_RESOURCE_GROUP: rg-enterprise-rag
+      GROQ_MODEL: openai/gpt-oss-20b
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Verify Required Secrets
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          ACR_PUSH_PASSWORD: ${{ secrets.ACR_PUSH_PASSWORD }}
+          ACR_PULL_PASSWORD: ${{ secrets.ACR_PULL_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$GROQ_API_KEY"
+          test -n "$ACR_PUSH_PASSWORD"
+          test -n "$ACR_PULL_PASSWORD"
+          echo "Required secrets are configured."
+
+      - name: Build Docker Image
+        run: docker build -t enterprise-rag:ci .
+
+      - name: Validate Docker Dependencies
+        run: docker run --rm enterprise-rag:ci python -m pip check
+
+      - name: Login to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Publish and Deploy Docker Image
+        timeout-minutes: 25
+        env:
+          ACR_PUSH_PASSWORD: ${{ secrets.ACR_PUSH_PASSWORD }}
+          ACR_PULL_PASSWORD: ${{ secrets.ACR_PULL_PASSWORD }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          subscription=$(az account show --query id -o tsv)
+
+          spending_limit=$(az rest --method get \
+            --url "https://management.azure.com/subscriptions/${subscription}?api-version=2022-12-01" \
+            --query subscriptionPolicies.spendingLimit -o tsv)
+
+          test "$spending_limit" = "On"
+          test -n "$GROQ_API_KEY"
+          test -n "$ACR_PUSH_PASSWORD"
+          test -n "$ACR_PULL_PASSWORD"
+
+          app_id=$(az containerapp show \
+            --name "$AZURE_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query id -o tsv)
+
+          app_url="https://management.azure.com${app_id}?api-version=2026-07-01"
+
+          current=$(az rest --method get --url "$app_url" -o json)
+
+          rules=$(jq -c \
+            '.properties.configuration.ingress.ipSecurityRestrictions' \
+            <<< "$current")
+
+          jq -e 'length == 1 and .[0].name == "student-access" and .[0].action == "Allow" and (.[0].ipAddressRange | endswith("/32"))' \
+            <<< "$rules" > /dev/null
+
+          identity=$(jq -er \
+            '.identity.userAssignedIdentities | keys | if length == 1 then .[0] else error("Invalid identity configuration") end' \
+            <<< "$current")
+
+          registry=$(az acr show \
+            --name "$AZURE_ACR_NAME" \
+            --query loginServer -o tsv)
+
+          printf '%s' "$ACR_PUSH_PASSWORD" | \
+            docker login "$registry" \
+            --username github-rag-push \
+            --password-stdin
+
+          image="$registry/enterprise-rag:$GITHUB_SHA"
+
+          docker tag enterprise-rag:ci "$image"
+          docker push "$image"
+
+          patch=$(mktemp)
+          chmod 600 "$patch"
+          trap 'rm -f "$patch"' EXIT
+
+          jq -n \
+            --arg image "$image" \
+            --arg registry "$registry" \
+            --arg identity "$identity" \
+            --argjson rules "$rules" \
+            '{
+              location: "germanywestcentral",
+              properties: {
+                configuration: {
+                  registries: [
+                    {
+                      server: $registry,
+                      username: "azure-rag-pull",
+                      passwordSecretRef: "acr-pull-password"
+                    }
+                  ],
+                  secrets: [
+                    {
+                      name: "groq-api-key",
+                      value: env.GROQ_API_KEY
+                    },
+                    {
+                      name: "acr-pull-password",
+                      value: env.ACR_PULL_PASSWORD
+                    }
+                  ],
+                  ingress: {
+                    external: true,
+                    targetPort: 8000,
+                    transport: "http",
+                    allowInsecure: false,
+                    ipSecurityRestrictions: $rules
+                  }
+                },
+                template: {
+                  containers: [
+                    {
+                      name: "enterprise-rag-api",
+                      image: $image,
+                      resources: {
+                        cpu: 2,
+                        memory: "4Gi"
+                      },
+                      env: [
+                        {
+                          name: "GROQ_API_KEY",
+                          secretRef: "groq-api-key"
+                        },
+                        {
+                          name: "GROQ_MODEL",
+                          value: "openai/gpt-oss-20b"
+                        }
+                      ]
+                    }
+                  ],
+                  scale: {
+                    minReplicas: 0,
+                    maxReplicas: 1
+                  }
+                }
+              }
+            }' > "$patch"
+
+          az rest --method patch \
+            --url "$app_url" \
+            --body "@$patch" -o none
+
+          echo "Deployment requested successfully"
+
+      - name: Post-deployment Smoke Tests
+        timeout-minutes: 35
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          state=""
+
+          for i in $(seq 1 60); do
+            state=$(az containerapp show \
+              --name "$AZURE_CONTAINER_APP" \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --query properties.provisioningState -o tsv)
+
+            echo "Azure provisioning state: $state"
+
+            case "$state" in
+              Succeeded)
+                break
+                ;;
+              Failed|Canceled)
+                exit 1
+                ;;
+            esac
+
+            sleep 10
+          done
+
+          test "$state" = "Succeeded"
+
+          deployed_image=$(az containerapp show \
+            --name "$AZURE_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query 'properties.template.containers[0].image' -o tsv)
+
+          [[ "$deployed_image" == */enterprise-rag:"$GITHUB_SHA" ]]
+
+          rules=$(az containerapp ingress access-restriction list \
+            --name "$AZURE_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" -o json)
+
+          jq -e 'length == 1 and .[0].name == "student-access" and .[0].action == "Allow" and (.[0].ipAddressRange | endswith("/32"))' \
+            <<< "$rules" > /dev/null
+
+          runner_ip=$(curl -4 -fsS https://api.ipify.org)
+          rule="ci-smoke-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+          cleanup() {
+            az containerapp ingress access-restriction remove \
+              --name "$AZURE_CONTAINER_APP" \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --rule-name "$rule" -o none || true
+          }
+
+          trap cleanup EXIT
+
+          az containerapp ingress access-restriction set \
+            --name "$AZURE_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --rule-name "$rule" \
+            --action Allow \
+            --ip-address "$runner_ip/32" -o none
+
+          host=$(az containerapp show \
+            --name "$AZURE_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query properties.configuration.ingress.fqdn -o tsv)
+
+          url="https://$host"
+          ready=false
+
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 20 "$url/health" \
+              | jq -e '.status == "healthy"'; then
+              ready=true
+              break
+            fi
+            sleep 10
+          done
+
+          test "$ready" = "true"
+
+          curl -fsS --max-time 120 \
+            -X POST "$url/query" \
+            -H "Content-Type: application/json" \
+            -d '{"question":"Combien de collaborateurs compte Nova Atlas Technologies ?"}' \
+            | jq -e '.answer | contains("87")'
+
+          echo "Deployment validation: PASSED"
