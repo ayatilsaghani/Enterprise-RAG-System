@@ -156,7 +156,7 @@ python -m uvicorn api:app --host 0.0.0.0 --port 8000
 Installer les dépendances de développement :
 
 ```powershell
-python -m pip install -r requirements-dev.txt
+python -m pip install -r requirements-dev.txt -r requirements-evaluation.txt
 ```
 
 Lancer les vérifications :
@@ -204,24 +204,44 @@ Les scénarios JMeter sont disponibles dans performance_tests/.
 ## Pipeline CI/CD
 
 ```mermaid
-flowchart TD
-    A[GitHub] --> B[Qualite du code]
-    B --> C[Pytest et Coverage]
-    C --> D[SonarQube]
-    D --> E[RAGAS et MLflow]
-    E --> F[Build Docker]
-    F --> G[JMeter]
-    G --> H[Azure Container Registry]
-    H --> I[Azure Container Apps]
-    I --> J[Smoke tests]
+flowchart LR
+    quality --> sonarqube
+    tests --> sonarqube
+    sonarqube --> training
+    training --> performance
+    performance --> deploy
 ```
 
-Les vérifications de qualité et la construction Docker sont
-déclenchées automatiquement lors des modifications du code.
+Dans VS Code, ouvrir le dossier Enterprise-RAG-System et utiliser **Terminal → Exécuter la tâche → TP - Validation locale**. Cette tâche Windows lance Ruff, Black et Pytest depuis .venv. Les rapports sont coverage.xml et pytest-report.xml.
 
-Les évaluations complètes et le déploiement Azure sont lancés
-manuellement depuis GitHub Actions. Le déploiement nécessite
-l'activation explicite de l'option Deploy to Azure.
+Le workflow unique `.github/workflows/ci.yml` remplace les anciens workflows indépendants.
+
+- Une pull request vers `main` exécute Ruff, Black, Pytest (couverture minimale de 80 %) et SonarQube éphémère. Son historique est perdu après chaque exécution. En complément du Quality Gate natif, le pipeline vérifie les mesures du projet entier (couverture ≥ 80 %, duplication ≤ 3 %, zéro bug et zéro vulnérabilité). Ce périmètre diffère du nouveau code demandé page 17 du TP. Un serveur persistant avec une analyse de référence est nécessaire pour suivre les différences entre versions dans cette architecture.
+- Dans **Actions → Enterprise RAG CI-CD → Run workflow**, choisir `main` et laisser `deploy` décoché pour tester jusqu'à JMeter. Les étapes RAG consomment le quota Groq.
+- **Chaque push sur main déploie automatiquement** si tous les contrôles passent. Un lancement manuel sur main avec `deploy` coché produit le même effet.
+- Le job `training` évalue le RAG sur le PDF de référence et enregistre les paramètres et scores dans MLflow. Fidélité et pertinence doivent chacune atteindre 0,80. Le LLM externe conserve ses poids.
+- JMeter teste /health (500 requêtes) puis POST /query (20 utilisateurs, montée en 5 s, 10 boucles, 200 requêtes sur la même question). Pour chaque rapport, P95 ≤ 500 ms et erreurs ≤ 1 %. Sur /query, 2 erreurs sont tolérées, 3 bloquent le déploiement. Vérifier le quota Groq avant le lancement. Le test mesure aussi le temps réseau et les limites du fournisseur.
+- Avant la connexion à Azure, le pipeline compare l'identifiant de l'image Docker reçue avec celui de l'image testée par JMeter. Les contrôles après déploiement vérifient /health, /metrics et /query. Le workflow vérifie aussi le modèle annoncé par /health et la suppression de la règle IP temporaire, même après un échec des tests. Un échec après publication est signalé sans retour automatique à la version précédente.
+
+Dans **Settings → Secrets and variables → Actions**, vérifier `GROQ_API_KEY`, `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `ACR_PUSH_PASSWORD` et `ACR_PULL_PASSWORD`. Vérifier aussi la fédération OIDC sur main, le groupe, le registre et l'application du job deploy. La limite de dépenses et la règle IP student-access doivent rester actives.
+
+Les artefacts contiennent les rapports Pytest, Sonar, RAGAS/MLflow et JMeter (14 jours), ainsi que l'image validée (1 jour). Pour démontrer le blocage, tester une assertion fausse sur une branche en pull request puis la corriger avant fusion.
+
+### Surveillance Azure depuis VS Code
+
+Par défaut, Prometheus surveille l'API locale. Depuis une IP autorisée et une session Azure CLI connectée, lancer dans PowerShell à la racine du dépôt :
+
+```powershell
+$fqdn = az containerapp show -g rg-enterprise-rag -n enterprise-rag-api --query properties.configuration.ingress.fqdn -o tsv
+if (!$fqdn) { throw "Hôte Azure introuvable" }
+ConvertTo-Json -InputObject @(@{targets=@($fqdn)}) -Depth 4 | Set-Content monitoring/azure-targets.json -Encoding ascii
+$env:PROMETHEUS_CONFIG = "azure.yml"
+docker compose up -d --no-deps prometheus grafana
+```
+
+Vérifier [Targets](http://localhost:9090/targets) et [Alerts](http://localhost:9090/alerts). La collecte toutes les 15 secondes peut maintenir une instance Azure active. Les alertes couvrent l'indisponibilité pendant 1 minute, le P95 de /query supérieur à 500 ms et les erreurs 5xx au-dessus de 5 % pendant 2 minutes. Aucun canal de notification externe n'est configuré.
+
+Dans [Grafana](http://localhost:3000), utiliser la source Prometheus `http://prometheus:9090` et importer `monitoring/grafana-dashboard.json` en associant cette source. Pour revenir en local, exécuter `Remove-Item Env:PROMETHEUS_CONFIG` puis `docker compose up -d`.
 
 ## Déploiement Azure
 
@@ -245,7 +265,9 @@ Les jetons ACR doivent être renouvelés avant leur expiration.
 La consommation Azure doit être surveillée et la limite de dépenses
 de l'abonnement étudiant doit rester activée.
 
-## Résultats de validation
+## Résultats historiques avant unification du pipeline
+
+Les archives locales précédentes donnent un P95 de 59 ms sur 500 requêtes /health et de 407 ms sur seulement 5 requêtes /query. Les 4 questions RAGAS ont obtenu une fidélité de 1,00 et une pertinence moyenne de 0,838. Ces résultats ne valident pas le nouveau scénario de 200 requêtes.
 
 | Vérification | Résultat |
 |---|---|

@@ -42,3 +42,4 @@ performance_tests/*_results.csv
 requirements-before-*.txt
 requirements-lock.txt
 /performance_tests/health_aggregate_results
+/monitoring/azure-targets.json

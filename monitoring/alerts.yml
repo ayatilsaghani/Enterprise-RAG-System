@@ -1,0 +1,12 @@
+groups:
+  - name: rag
+    rules:
+      - alert: RagUnavailable
+        expr: up{job="enterprise-rag-api"} == 0 or absent(up{job="enterprise-rag-api"})
+        for: 1m
+      - alert: RagQuerySlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="enterprise-rag-api",handler="/query"}[5m]))) > 0.5
+        for: 2m
+      - alert: RagServerErrors
+        expr: sum(rate(http_requests_total{job="enterprise-rag-api",status=~"5.."}[5m])) / sum(rate(http_requests_total{job="enterprise-rag-api"}[5m])) > 0.05
+        for: 2m

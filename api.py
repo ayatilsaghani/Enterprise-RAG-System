@@ -93,7 +93,7 @@ app = FastAPI(
 Instrumentator(
     should_ignore_untemplated=True,
     excluded_handlers=["/metrics", "/docs", "/openapi.json"],
-).instrument(app).expose(app)
+).instrument(app, latency_lowr_buckets=(0.1, 0.5, 1, 2, 5, 10, 15, 30, 60)).expose(app)
 
 
 @app.get("/")

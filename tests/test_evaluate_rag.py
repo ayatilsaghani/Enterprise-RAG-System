@@ -166,3 +166,12 @@ def test_missing_pdf(mock_evaluation):
 
     with pytest.raises(FileNotFoundError):
         evaluate_rag.main()
+
+
+@pytest.mark.parametrize("values", [[1.0] * 3, [1.1, 0.9, 0.9, 0.9]])
+def test_evaluation_cannot_hide_bad_rows(mock_evaluation, values):
+    mock_evaluation.evaluation_result.to_pandas.return_value = pd.DataFrame(
+        {"faithfulness": values, "answer_relevancy": values}
+    )
+    with pytest.raises(RuntimeError, match="Incomplete RAGAS|RAGAS Quality Gate"):
+        evaluate_rag.main()

@@ -1,0 +1,61 @@
+﻿{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "TP - Ruff",
+      "type": "process",
+      "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+      "args": [
+        "-m",
+        "ruff",
+        "check",
+        "."
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "TP - Black",
+      "type": "process",
+      "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+      "args": [
+        "-m",
+        "black",
+        "--check",
+        "."
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "TP - Pytest",
+      "type": "process",
+      "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+      "args": [
+        "-m",
+        "pytest",
+        "tests",
+        "-v",
+        "--cov=app",
+        "--cov=config",
+        "--cov=document_processor",
+        "--cov=rag_pipeline",
+        "--cov=api",
+        "--cov=evaluate_rag",
+        "--cov-fail-under=80",
+        "--cov-report=term-missing",
+        "--cov-report=xml",
+        "--junitxml=pytest-report.xml"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "TP - Validation locale",
+      "dependsOrder": "sequence",
+      "dependsOn": [
+        "TP - Ruff",
+        "TP - Black",
+        "TP - Pytest"
+      ],
+      "problemMatcher": []
+    }
+  ]
+}

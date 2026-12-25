@@ -142,8 +142,11 @@ def main():
 
     scores = dataframe[["faithfulness", "answer_relevancy"]]
 
-    if scores.isna().any().any():
+    if scores.empty or len(scores) != len(samples) or scores.isna().any().any():
         raise RuntimeError("Incomplete RAGAS evaluation.")
+
+    if ((scores < 0) | (scores > 1)).any().any():
+        raise RuntimeError("RAGAS Quality Gate FAILED: invalid individual score.")
 
     summary = {
         "faithfulness": float(scores["faithfulness"].mean()),
