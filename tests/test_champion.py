@@ -32,9 +32,11 @@ def test_champion_registry(tmp_path, monkeypatch):
 
 
 def test_no_eligible_candidate(tmp_path, monkeypatch):
-    monkeypatch.setattr(selection.evaluate_rag, "RESULTS_DIR", tmp_path)
+    output = tmp_path / "evaluation_results" / "cloudflare"
+    monkeypatch.setattr(selection.evaluate_rag, "RESULTS_DIR", output)
     rejected = selection.evaluate_rag.GateRejected("below threshold")
     monkeypatch.setattr(selection.evaluate_rag, "main", Mock(side_effect=rejected))
     with pytest.raises(selection.evaluate_rag.GateRejected, match="No eligible"):
         selection.main()
-    assert not (tmp_path / "champion.json").exists()
+    assert output.is_dir()
+    assert not (output / "champion.json").exists()

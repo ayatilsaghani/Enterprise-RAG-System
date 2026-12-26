@@ -26,7 +26,7 @@ def promote(client, winner):
 
 def main():
     root = Path(evaluate_rag.RESULTS_DIR)
-    root.mkdir(exist_ok=True)
+    root.mkdir(parents=True, exist_ok=True)
     manifest = root / "champion.json"
     manifest.unlink(missing_ok=True)
     passed = []

@@ -62,7 +62,7 @@ def main(*, top_k=None, output=None):
     if not PDF_PATH.is_file():
         raise FileNotFoundError(PDF_PATH)
 
-    output.mkdir(exist_ok=True)
+    output.mkdir(parents=True, exist_ok=True)
 
     print("\n=== Building RAG pipeline ===")
 
