@@ -45,7 +45,7 @@ def test_build_rag_chain(monkeypatch):
 
     monkeypatch.setattr(
         rag_pipeline,
-        "ChatGroq",
+        "make_chat",
         Mock(return_value=fake_llm),
     )
 
@@ -53,7 +53,7 @@ def test_build_rag_chain(monkeypatch):
 
     chain = rag_pipeline.build_rag_chain(
         vectorstore,
-        groq_api_key=fake_key,
+        api_token=fake_key,
     )
 
     result = rag_pipeline.query_rag_chain(
@@ -92,3 +92,32 @@ def test_query_rag_chain_error():
 
     with pytest.raises(RuntimeError, match="LLM unavailable"):
         rag_pipeline.query_rag_chain(chain, "Test question")
+
+
+def test_workers_ai_client(monkeypatch):
+    account = "a" * 32
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", account)
+    factory = Mock()
+    monkeypatch.setattr(rag_pipeline, "ChatOpenAI", factory)
+    rag_pipeline.make_chat(
+        model_name=config.DEFAULT_MODEL, api_token="dummy", temperature=0
+    )
+    options = factory.call_args.kwargs
+    assert (
+        options["base_url"]
+        == f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1"
+    )
+    assert options["api_key"] == "dummy"
+    assert options["model"] == config.DEFAULT_MODEL
+    assert options["use_responses_api"] is False
+
+
+@pytest.mark.parametrize(
+    "account,token", [("", "dummy"), ("bad/id", "dummy"), ("b" * 32, " ")]
+)
+def test_workers_ai_invalid_credentials(monkeypatch, account, token):
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", account)
+    with pytest.raises(ValueError, match="CLOUDFLARE_"):
+        rag_pipeline.make_chat(
+            model_name=config.DEFAULT_MODEL, api_token=token, temperature=0
+        )

@@ -3,10 +3,12 @@ rag_pipeline.py
 ---------------
 Core RAG logic: embeddings, vector store management, and the retrieval +
 generation chain itself, built with modern LangChain Expression Language
-(LCEL) and powered by Groq API.
+(LCEL) and powered by Cloudflare API.
 """
 
 import logging
+import os
+import re
 from typing import Any
 
 from langchain_chroma import Chroma
@@ -14,7 +16,7 @@ from langchain_core.documents import Document
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableParallel, RunnablePassthrough
-from langchain_groq import ChatGroq
+from langchain_openai import ChatOpenAI
 
 import config
 
@@ -22,17 +24,18 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# Embeddings (Forced Local HF for Groq)
+# Embeddings (Forced Local HF for Cloudflare)
 # ---------------------------------------------------------------------------
 
 
 def get_embeddings():
     """
-    Build an embeddings object. Since Groq focuses on LLM inference and does not
-    provide text embeddings, we strictly use a local HuggingFace sentence-transformer.
+    Embed passages locally with the configured HuggingFace sentence-transformer.
     """
     hf_model = getattr(config, "HUGGINGFACE_EMBEDDING_MODEL", "all-MiniLM-L6-v2")
-    logger.info("Using local HuggingFace embeddings (%s) for Groq pipeline", hf_model)
+    logger.info(
+        "Using local HuggingFace embeddings (%s) for Cloudflare pipeline", hf_model
+    )
 
     # Lazy import so dependencies are only loaded if needed
     from langchain_huggingface import HuggingFaceEmbeddings
@@ -81,15 +84,33 @@ def _format_docs_for_prompt(docs: list[Document]) -> str:
     return "\n\n---\n\n".join(formatted)
 
 
+def make_chat(*, model_name: str, api_token: str, temperature: float):
+    """Use the same Workers AI endpoint for generation and RAGAS."""
+    account = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    if not re.fullmatch(r"[a-fA-F0-9]{32}", account):
+        raise ValueError("CLOUDFLARE_ACCOUNT_ID is missing or invalid.")
+    if not api_token.strip():
+        raise ValueError("CLOUDFLARE_API_TOKEN is missing.")
+    return ChatOpenAI(
+        model=model_name,
+        api_key=api_token.strip(),
+        base_url=f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1",
+        temperature=temperature,
+        use_responses_api=False,
+        timeout=60,
+        max_retries=2,
+    )
+
+
 def build_rag_chain(
     vectorstore: Chroma,
-    groq_api_key: str,
-    model_name: str = "openai/gpt-oss-20b",
+    api_token: str,
+    model_name: str = config.DEFAULT_MODEL,
     *,
     top_k: int | None = None,
 ):
     """
-    Construct the full RAG chain using LCEL and Groq API.
+    Construct the full RAG chain using LCEL and Cloudflare API.
     """
     retriever_k = config.RETRIEVER_TOP_K if top_k is None else top_k
     temp = getattr(config, "LLM_TEMPERATURE", 0.2)
@@ -101,11 +122,10 @@ def build_rag_chain(
 
     retriever = vectorstore.as_retriever(search_kwargs={"k": retriever_k})
 
-    # استخدام ChatGroq بدلاً من جوجل
-    llm = ChatGroq(
+    llm = make_chat(
         model_name=model_name,
         temperature=temp,
-        groq_api_key=groq_api_key,
+        api_token=api_token,
     )
 
     prompt = ChatPromptTemplate.from_messages(
@@ -142,5 +162,5 @@ def query_rag_chain(chain, question: str) -> dict[str, Any]:
         result = chain.invoke(question)
         return result
     except Exception as e:
-        logger.error("RAG chain invocation failed: %s", e)
+        logger.error("RAG chain invocation failed: %s", type(e).__name__)
         raise

@@ -102,17 +102,17 @@ class QueryCache:
 async def lifespan(app: FastAPI):
     load_dotenv(BASE_DIR / ".env")
 
-    api_key = os.getenv("GROQ_API_KEY")
+    api_key = os.getenv("CLOUDFLARE_API_TOKEN")
 
     if not api_key:
-        raise RuntimeError("GROQ_API_KEY is missing.")
+        raise RuntimeError("CLOUDFLARE_API_TOKEN is missing.")
 
     if not PDF_PATH.is_file():
         raise FileNotFoundError(PDF_PATH)
 
     model_name = os.getenv(
-        "GROQ_MODEL",
-        "openai/gpt-oss-20b",
+        "CLOUDFLARE_MODEL",
+        config.DEFAULT_MODEL,
     )
 
     chunks = process_uploaded_files([UploadedPDF(PDF_PATH)])
@@ -127,7 +127,7 @@ async def lifespan(app: FastAPI):
 
     app.state.rag_chain = build_rag_chain(
         vectorstore,
-        groq_api_key=api_key,
+        api_token=api_key,
         model_name=model_name,
     )
 

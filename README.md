@@ -3,7 +3,7 @@
 Projet académique d'intelligence artificielle et de DevOps réalisé dans
 le cadre des études à l'EMSI.
 
-[Pipeline GitHub Actions](https://github.com/ayatilsaghani/Enterprise-RAG-System/actions) · [Installation](#installation-locale) · [Résultats](#résultats-vérifiés-du-25-décembre-2026)
+[Pipeline GitHub Actions](https://github.com/ayatilsaghani/Enterprise-RAG-System/actions) · [Installation](#installation-locale) · [Résultats](#résultats-historiques-du-25-décembre-2026)
 
 ## Présentation
 
@@ -20,7 +20,7 @@ références aux fichiers et aux pages sources.
 - Importation et traitement de documents PDF.
 - Découpage, vectorisation et indexation des documents.
 - Recherche sémantique avec ChromaDB.
-- Génération de réponses avec Groq et GPT-OSS-20B.
+- Génération de réponses avec Cloudflare Workers AI et Llama 3.3 70B.
 - Citations des documents sources.
 - Interface utilisateur Streamlit.
 - API REST avec FastAPI.
@@ -39,7 +39,7 @@ flowchart TD
     DP --> EMB[Embeddings]
     EMB --> DB[ChromaDB]
     RAG --> DB
-    RAG --> LLM[Groq LLM]
+    RAG --> LLM[Cloudflare Workers AI]
     RAG --> RES[Reponse et sources]
     RAG -. Evaluation .-> RAGAS[RAGAS]
     RAGAS --> ML[MLflow]
@@ -54,7 +54,7 @@ flowchart TD
 | Langage | Python 3.11 |
 | Interface | Streamlit |
 | API REST | FastAPI |
-| Intelligence artificielle | LangChain, Groq, GPT-OSS-20B |
+| Intelligence artificielle | LangChain, Cloudflare Workers AI, Llama 3.3 70B |
 | Embeddings | HuggingFace, Sentence Transformers |
 | Base vectorielle | ChromaDB |
 | Tests | Pytest, Coverage |
@@ -129,14 +129,15 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-### Configurer Groq
+### Configurer Cloudflare Workers AI
 
 Créer un fichier .env à partir de .env.example et renseigner
-une clé API Groq personnelle.
+les identifiants Workers AI. Le moteur MiniLM reste local. Les questions et les passages retenus sont transmis à Cloudflare pour générer les réponses et les évaluer. Utiliser uniquement des documents autorisés.
 
 ```env
-GROQ_API_KEY=votre_cle_api
-GROQ_MODEL=openai/gpt-oss-20b
+CLOUDFLARE_ACCOUNT_ID=votre_identifiant_de_compte
+CLOUDFLARE_API_TOKEN=votre_jeton_workers_ai
+CLOUDFLARE_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast
 ```
 
 Les véritables clés API ne doivent jamais être publiées sur GitHub.
@@ -196,11 +197,11 @@ RAGAS permet notamment de mesurer :
 
 ### Sélection du champion dans MLflow
 
-Un seul LLM Groq, GPT-OSS-20B, est utilisé pour générer et juger les réponses. Deux configurations sont comparées sur les quatre mêmes questions. Elles récupèrent respectivement quatre passages et un passage au maximum. Si le PDF produit un seul passage, les contextes peuvent être identiques.
+Un seul LLM, Llama 3.3 70B sur Cloudflare Workers AI, est utilisé pour générer et juger les réponses. Deux configurations sont comparées sur les quatre mêmes questions. Elles récupèrent respectivement quatre passages et un passage au maximum. Si le PDF produit un seul passage, les contextes peuvent être identiques.
 
 Chaque candidat doit atteindre 0,80 sur chaque moyenne. Le meilleur total fidélité + pertinence gagne. À égalité, la fidélité départage les candidats, puis la configuration à quatre passages est conservée. Une erreur technique interrompt le job. Si aucun candidat ne passe, aucune nouvelle version ne reçoit le titre de champion.
 
-La version MLflow référence les rapports de la configuration retenue. Elle ne contient pas les poids du LLM distant. Le registre Enterprise-RAG-Configuration porte l’alias champion dès la sélection RAGAS, avant les contrôles de performance. La CI utilise sa propre base SQLite par exécution. La sélection compare les deux candidats du run courant, sans historique partagé avec le PC. Docker reçoit le top_k gagnant via le job training.
+La version MLflow référence les rapports de la configuration retenue. Elle ne contient pas les poids du LLM distant. Le registre Enterprise-RAG-Cloudflare-Configuration porte l’alias champion dès la sélection RAGAS, avant les contrôles de performance. La CI utilise sa propre base SQLite par exécution. La sélection compare les deux candidats du run courant, sans historique partagé avec le PC. Docker reçoit le top_k gagnant via le job training.
 
 Depuis VS Code, les tâches **TP - Comparer les configurations RAG** et **TP - MLflow local** lancent respectivement la comparaison et [MLflow](http://127.0.0.1:5000). Le dossier Python ne doit pas porter le nom mlflow, qui masquerait la bibliothèque.
 
@@ -208,8 +209,8 @@ Depuis VS Code, les tâches **TP - Comparer les configurations RAG** et **TP - M
 |---|---|
 | Expériences locales | `mlflow.db` et dossier `mlruns/` |
 | Anciens artefacts du serveur local | `mlartifacts/` |
-| Résultats par configuration | `evaluation_results/k4/` et `evaluation_results/k1/` |
-| Sélection du run | `evaluation_results/champion.json` |
+| Résultats par configuration | `evaluation_results/cloudflare/k4/` et `evaluation_results/cloudflare/k1/` |
+| Sélection du run | `evaluation_results/cloudflare/champion.json` |
 | Base CI et rapports | Artefact GitHub `ragas-mlflow-reports` |
 
 ### Artefacts du pipeline validé
@@ -259,13 +260,13 @@ Dans VS Code, ouvrir le dossier Enterprise-RAG-System et utiliser **Terminal →
 Le workflow unique `.github/workflows/ci.yml` remplace les anciens workflows indépendants.
 
 - Une pull request vers `main` exécute Ruff, Black, Pytest (couverture minimale de 80 %) et SonarQube éphémère. Son historique est perdu après chaque exécution. En complément du Quality Gate natif, le pipeline vérifie les mesures du projet entier (couverture ≥ 80 %, duplication ≤ 3 %, zéro bug et zéro vulnérabilité). Ce périmètre diffère du nouveau code demandé page 17 du TP. Un serveur persistant avec une analyse de référence est nécessaire pour suivre les différences entre versions dans cette architecture.
-- Dans **Actions → Enterprise RAG CI-CD → Run workflow**, choisir `main` et laisser `deploy` décoché pour tester jusqu'à JMeter. Les étapes RAG consomment le quota Groq.
+- Dans **Actions → Enterprise RAG CI-CD → Run workflow**, choisir `main` et laisser `deploy` décoché pour tester jusqu'à JMeter. Les étapes RAG consomment le quota Cloudflare.
 - **Chaque push sur main déploie automatiquement** si tous les contrôles passent. Un lancement manuel sur main avec `deploy` coché produit le même effet.
 - Le job `training` compare deux configurations du RAG sur le PDF de référence et enregistre les paramètres et scores dans MLflow. Fidélité et pertinence doivent chacune atteindre 0,80. Le LLM externe conserve ses poids.
-- JMeter teste /health (500 requêtes) puis POST /query (20 utilisateurs, montée en 5 s, 10 boucles, 200 requêtes sur la même question). Pour chaque rapport, P95 ≤ 500 ms et erreurs ≤ 1 %. Sur /query, 2 erreurs sont tolérées, 3 bloquent le déploiement. Vérifier le quota Groq avant le lancement. Le scénario démarre à froid. Sur le PDF fixe de cette API, les requêtes identiques simultanées partagent une génération. Chaque processus conserve jusqu'à 128 réponses pendant 60 secondes, sans mémoriser les exceptions ni les réponses vides. Ce test mesure le trafic répétitif, pas la capacité à générer 200 réponses indépendantes. Le fichier query-metrics.txt distingue les générations (inference), les attentes partagées (shared) et les réponses réutilisées (hit). RAGAS évalue séparément quatre questions sans ce cache.
+- JMeter teste /health (500 requêtes) puis POST /query (20 utilisateurs, montée en 5 s, 10 boucles, 200 requêtes sur la même question). Pour chaque rapport, P95 ≤ 500 ms et erreurs ≤ 1 %. Sur /query, 2 erreurs sont tolérées, 3 bloquent le déploiement. Vérifier le quota Cloudflare avant le lancement. Le scénario démarre à froid. Sur le PDF fixe de cette API, les requêtes identiques simultanées partagent une génération. Chaque processus conserve jusqu'à 128 réponses pendant 60 secondes, sans mémoriser les exceptions ni les réponses vides. Ce test mesure le trafic répétitif, pas la capacité à générer 200 réponses indépendantes. Le fichier query-metrics.txt distingue les générations (inference), les attentes partagées (shared) et les réponses réutilisées (hit). RAGAS évalue séparément quatre questions sans ce cache.
 - Avant la connexion à Azure, le pipeline compare l'identifiant de l'image Docker reçue avec celui de l'image testée par JMeter. Les contrôles après déploiement vérifient /health, /metrics et /query. Le workflow vérifie aussi le modèle annoncé par /health et la suppression de la règle IP temporaire, même après un échec des tests. Un échec après publication est signalé sans retour automatique à la version précédente.
 
-Dans **Settings → Secrets and variables → Actions**, vérifier `GROQ_API_KEY`, `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `ACR_PUSH_PASSWORD` et `ACR_PULL_PASSWORD`. Vérifier aussi la fédération OIDC sur main, le groupe, le registre et l'application du job deploy. La limite de dépenses et la règle IP student-access doivent rester actives.
+Dans **Settings → Secrets and variables → Actions**, vérifier `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `ACR_PUSH_PASSWORD` et `ACR_PULL_PASSWORD`. Vérifier aussi la fédération OIDC sur main, le groupe, le registre et l'application du job deploy. La limite de dépenses et la règle IP student-access doivent rester actives.
 
 Les artefacts contiennent les rapports Pytest, Sonar, RAGAS/MLflow et JMeter (14 jours), ainsi que l'image validée (1 jour). Pour démontrer le blocage, tester une assertion fausse sur une branche en pull request puis la corriger avant fusion.
 
@@ -305,7 +306,7 @@ Les jetons ACR doivent être renouvelés avant leur expiration.
 La consommation Azure doit être surveillée et la limite de dépenses
 de l'abonnement étudiant doit rester activée.
 
-## Résultats vérifiés du 25 décembre 2026
+## Résultats historiques du 25 décembre 2026
 
 | Exécution | Observation | Décision |
 |---|---|---|
@@ -313,7 +314,7 @@ de l'abonnement étudiant doit rester activée.
 | [13](https://github.com/ayatilsaghani/Enterprise-RAG-System/actions/runs/51853990571) | 6 jobs réussis en 16 min 22 s | Image publiée sur Azure |
 | [14](https://github.com/ayatilsaghani/Enterprise-RAG-System/actions/runs/51859687022) | Contrôles logiciels réussis, quota Groq épuisé (HTTP 429) | Exécution interrompue avant JMeter |
 
-Le déploiement 13 reste la référence. Sur 200 répétitions de la même question, JMeter a mesuré un P95 de 3 ms et zéro erreur. Une seule génération a été nécessaire, une requête a partagé son résultat et 198 ont utilisé le cache. Sur /health, le P95 était de 2 ms pour 500 requêtes. Ces chiffres ne mesurent pas le coût de 200 questions distinctes.
+Les mesures ci-dessous concernent la version Groq antérieure à la migration Cloudflare. Le déploiement 13 reste la référence. Sur 200 répétitions de la même question, JMeter a mesuré un P95 de 3 ms et zéro erreur. Une seule génération a été nécessaire, une requête a partagé son résultat et 198 ont utilisé le cache. Sur /health, le P95 était de 2 ms pour 500 requêtes. Ces chiffres ne mesurent pas le coût de 200 questions distinctes.
 
 Sur le poste local, 72 tests passent avec 96,85 % de couverture. La configuration k=4 atteint 83,79 % de pertinence contre 79,54 % pour k=1. La fidélité vaut 100 % dans les deux cas. L’alias champion local désigne k=4. Ces résultats ne remplacent pas le contrôle RAGAS dans GitHub Actions.
 

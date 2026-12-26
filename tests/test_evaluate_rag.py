@@ -18,8 +18,8 @@ def mock_evaluation(monkeypatch, tmp_path):
     monkeypatch.setattr(evaluate_rag, "PDF_PATH", pdf_path)
     monkeypatch.setattr(evaluate_rag, "RESULTS_DIR", results_dir)
 
-    monkeypatch.setenv("GROQ_API_KEY", "test-key")
-    monkeypatch.setenv("GROQ_MODEL", "test-model")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-key")
+    monkeypatch.setenv("CLOUDFLARE_MODEL", "test-model")
     monkeypatch.setenv("MLFLOW_TRACKING_URI", "sqlite:///test.db")
 
     monkeypatch.setattr(evaluate_rag.config, "PERSIST_DIRECTORY", None)
@@ -47,7 +47,7 @@ def mock_evaluation(monkeypatch, tmp_path):
 
     monkeypatch.setattr(evaluate_rag, "EvaluationDataset", Mock())
 
-    monkeypatch.setattr(evaluate_rag, "ChatGroq", Mock())
+    monkeypatch.setattr(evaluate_rag, "make_chat", Mock())
 
     monkeypatch.setattr(evaluate_rag, "LangchainLLMWrapper", Mock())
 
@@ -155,9 +155,9 @@ def test_incomplete_evaluation(mock_evaluation):
 
 
 def test_missing_api_key(mock_evaluation, monkeypatch):
-    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
 
-    with pytest.raises(ValueError, match="GROQ_API_KEY is missing"):
+    with pytest.raises(ValueError, match="CLOUDFLARE_API_TOKEN is missing"):
         evaluate_rag.main()
 
 

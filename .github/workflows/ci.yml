@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 env:
-  GROQ_MODEL: openai/gpt-oss-20b
+  CLOUDFLARE_MODEL: "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 
 concurrency:
   group: enterprise-rag-${{ github.ref }}
@@ -242,17 +242,18 @@ jobs:
       - name: Compare RAGAS candidates and assign MLflow champion
         id: selection
         env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           MLFLOW_TRACKING_URI: sqlite:///mlflow.db.ci
         run: |
-          if [ -z "$GROQ_API_KEY" ]; then
-            echo "GROQ_API_KEY secret is missing."
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "Cloudflare account ID or token missing."
             exit 1
           fi
 
           python select_champion.py
-          echo "top_k=$(jq -er .top_k evaluation_results/champion.json)" >> "$GITHUB_OUTPUT"
-          jq -r '"### RAGAS champion\n- Top K: \(.top_k)\n- MLflow version: \(.version)\n- Faithfulness: \(.faithfulness)\n- Answer relevancy: \(.answer_relevancy)\n- Questions: \(.number_of_questions)"' evaluation_results/champion.json >> "$GITHUB_STEP_SUMMARY"
+          echo "top_k=$(jq -er .top_k evaluation_results/cloudflare/champion.json)" >> "$GITHUB_OUTPUT"
+          jq -r '"### RAGAS champion\n- Top K: \(.top_k)\n- MLflow version: \(.version)\n- Faithfulness: \(.faithfulness)\n- Answer relevancy: \(.answer_relevancy)\n- Questions: \(.number_of_questions)"' evaluation_results/cloudflare/champion.json >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload RAGAS and MLflow Reports
         if: always()
@@ -278,12 +279,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Verify GROQ API Key
+      - name: Verify Cloudflare credentials
         env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          if [ -z "$GROQ_API_KEY" ]; then
-            echo "GROQ_API_KEY secret is missing."
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "Cloudflare account ID or token missing."
             exit 1
           fi
 
@@ -316,7 +318,8 @@ jobs:
 
       - name: Start RAG API Container
         env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -324,8 +327,9 @@ jobs:
           docker run -d \
             --name enterprise-rag-ci \
             -p 127.0.0.1:8000:8000 \
-            -e GROQ_API_KEY \
-            -e GROQ_MODEL \
+            -e CLOUDFLARE_ACCOUNT_ID \
+            -e CLOUDFLARE_API_TOKEN \
+            -e CLOUDFLARE_MODEL \
             enterprise-rag:ci
 
       - name: Wait for API Health Check
@@ -339,7 +343,7 @@ jobs:
 
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8000/health |
-              jq -e '.status == "healthy" and .model == env.GROQ_MODEL and (.top_k | tostring) == env.TOP_K'; then
+              jq -e '.status == "healthy" and .model == env.CLOUDFLARE_MODEL and (.top_k | tostring) == env.TOP_K'; then
               ready=true
               break
             fi
@@ -442,13 +446,15 @@ jobs:
 
       - name: Verify Required Secrets
         env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ACR_PUSH_PASSWORD: ${{ secrets.ACR_PUSH_PASSWORD }}
           ACR_PULL_PASSWORD: ${{ secrets.ACR_PULL_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$GROQ_API_KEY"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$ACR_PUSH_PASSWORD"
           test -n "$ACR_PULL_PASSWORD"
           echo "Required secrets are configured."
@@ -468,7 +474,8 @@ jobs:
         env:
           ACR_PUSH_PASSWORD: ${{ secrets.ACR_PUSH_PASSWORD }}
           ACR_PULL_PASSWORD: ${{ secrets.ACR_PULL_PASSWORD }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -480,7 +487,8 @@ jobs:
             --query subscriptionPolicies.spendingLimit -o tsv)
 
           test "$spending_limit" = "On"
-          test -n "$GROQ_API_KEY"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$ACR_PUSH_PASSWORD"
           test -n "$ACR_PULL_PASSWORD"
 
@@ -540,8 +548,12 @@ jobs:
                   ],
                   secrets: [
                     {
-                      name: "groq-api-key",
-                      value: env.GROQ_API_KEY
+                      name: "cloudflare-account-id",
+                      value: env.CLOUDFLARE_ACCOUNT_ID
+                    },
+                    {
+                      name: "cloudflare-api-token",
+                      value: env.CLOUDFLARE_API_TOKEN
                     },
                     {
                       name: "acr-pull-password",
@@ -567,12 +579,16 @@ jobs:
                       },
                       env: [
                         {
-                          name: "GROQ_API_KEY",
-                          secretRef: "groq-api-key"
+                          name: "CLOUDFLARE_ACCOUNT_ID",
+                          secretRef: "cloudflare-account-id"
                         },
                         {
-                          name: "GROQ_MODEL",
-                          value: env.GROQ_MODEL
+                          name: "CLOUDFLARE_API_TOKEN",
+                          secretRef: "cloudflare-api-token"
+                        },
+                        {
+                          name: "CLOUDFLARE_MODEL",
+                          value: env.CLOUDFLARE_MODEL
                         }
                       ]
                     }
@@ -657,7 +673,7 @@ jobs:
 
           for i in $(seq 1 30); do
             if curl -fsS --max-time 20 "$url/health" \
-              | jq -e '.status == "healthy" and .model == env.GROQ_MODEL'; then
+              | jq -e '.status == "healthy" and .model == env.CLOUDFLARE_MODEL'; then
               ready=true
               break
             fi

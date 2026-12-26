@@ -14,16 +14,7 @@ import os
 # LLM & Embedding Model Configuration
 # ---------------------------------------------------------------------------
 
-# Chat model used to generate answers. gpt-4o-mini is a strong, low-cost
-# default for RAG use cases. Swap to "gpt-4o" for higher quality if needed.
-OPENAI_CHAT_MODEL = "gpt-4o-mini"
-
-# OpenAI embedding model. "text-embedding-3-small" is cheap and performs
-# very well for document retrieval tasks.
-OPENAI_EMBEDDING_MODEL = "text-embedding-3-small"
-
-# Lightweight local fallback embedding model (no API key required).
-# Useful for demos, offline development, or when an OpenAI key isn't set.
+DEFAULT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 HUGGINGFACE_EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 # Temperature controls creativity. For factual document Q&A we want the

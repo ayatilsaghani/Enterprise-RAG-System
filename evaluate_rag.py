@@ -6,7 +6,6 @@ from uuid import uuid4
 
 import mlflow
 from dotenv import load_dotenv
-from langchain_groq import ChatGroq
 from ragas import EvaluationDataset, evaluate
 from ragas.embeddings import LangchainEmbeddingsWrapper
 from ragas.llms import LangchainLLMWrapper
@@ -19,13 +18,14 @@ from rag_pipeline import (
     build_rag_chain,
     build_vectorstore,
     get_embeddings,
+    make_chat,
     query_rag_chain,
 )
 
 BASE_DIR = Path(__file__).resolve().parent
 
 PDF_PATH = BASE_DIR / "evaluation_data" / "Document_Test_RAG.pdf"
-RESULTS_DIR = BASE_DIR / "evaluation_results"
+RESULTS_DIR = BASE_DIR / "evaluation_results" / "cloudflare"
 
 MIN_FAITHFULNESS = 0.80
 MIN_ANSWER_RELEVANCY = 0.80
@@ -53,11 +53,11 @@ def main(*, top_k=None, output=None):
     top_k = config.RETRIEVER_TOP_K if top_k is None else top_k
     load_dotenv(BASE_DIR / ".env")
 
-    api_key = os.getenv("GROQ_API_KEY")
-    model_name = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+    api_key = os.getenv("CLOUDFLARE_API_TOKEN")
+    model_name = os.getenv("CLOUDFLARE_MODEL", config.DEFAULT_MODEL)
 
     if not api_key:
-        raise ValueError("GROQ_API_KEY is missing.")
+        raise ValueError("CLOUDFLARE_API_TOKEN is missing.")
 
     if not PDF_PATH.is_file():
         raise FileNotFoundError(PDF_PATH)
@@ -77,7 +77,7 @@ def main(*, top_k=None, output=None):
 
     chain = build_rag_chain(
         vectorstore,
-        groq_api_key=api_key,
+        api_token=api_key,
         model_name=model_name,
         top_k=top_k,
     )
@@ -114,9 +114,9 @@ def main(*, top_k=None, output=None):
     print("\n=== RAGAS evaluation ===")
 
     evaluator_llm = LangchainLLMWrapper(
-        ChatGroq(
+        make_chat(
             model_name=model_name,
-            groq_api_key=api_key,
+            api_token=api_key,
             temperature=0,
         )
     )
@@ -176,13 +176,13 @@ def record_scores(dataframe, output, model_name, top_k, samples):
     # MLflow experiment tracking
     mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"))
 
-    mlflow.set_experiment("Enterprise-RAG-Selection")
+    mlflow.set_experiment("Enterprise-RAG-Cloudflare")
 
     with mlflow.start_run(run_name=f"RAGAS-k{top_k}") as run:
 
         mlflow.log_params(
             {
-                "llm_provider": "Groq",
+                "llm_provider": "Cloudflare",
                 "llm_model": model_name,
                 "embedding_model": config.HUGGINGFACE_EMBEDDING_MODEL,
                 "chunk_size": config.CHUNK_SIZE,

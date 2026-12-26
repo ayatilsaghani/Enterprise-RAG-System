@@ -14,10 +14,10 @@ APP_PATH = Path(__file__).resolve().parents[1] / "app.py"
 
 @pytest.fixture
 def app(monkeypatch):
-    monkeypatch.setenv("GROQ_API_KEY", "fake-test-key")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "fake-test-key")
 
     at = AppTest.from_file(str(APP_PATH), default_timeout=60)
-    at.secrets["GROQ_API_KEY"] = ""
+    at.secrets["CLOUDFLARE_API_TOKEN"] = ""
 
     return at
 
@@ -41,8 +41,8 @@ def test_api_key_from_environment(app):
 
 
 def test_api_key_from_secrets(app, monkeypatch):
-    monkeypatch.setenv("GROQ_API_KEY", "")
-    app.secrets["GROQ_API_KEY"] = "fake-secret-key"
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "")
+    app.secrets["CLOUDFLARE_API_TOKEN"] = "fake-secret-key"
 
     app.run()
 
@@ -61,14 +61,15 @@ def test_process_without_documents(app):
 
 
 def test_process_without_api_key(app, monkeypatch):
-    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "")
     monkeypatch.setattr(st, "file_uploader", Mock(return_value=[object()]))
 
     app.run()
     app.sidebar.button[0].click().run()
 
     assert any(
-        "Please provide a Groq API key" in item.value for item in app.sidebar.error
+        "Please provide a Cloudflare API key" in item.value
+        for item in app.sidebar.error
     )
 
 

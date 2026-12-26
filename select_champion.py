@@ -1,4 +1,4 @@
-"""Compare retrieval settings on the same PDF, questions and Groq model."""
+"""Compare retrieval settings on the same PDF, questions and Cloudflare model."""
 
 import json
 from pathlib import Path
@@ -8,7 +8,7 @@ from mlflow.exceptions import MlflowException
 
 import evaluate_rag
 
-REGISTRY = "Enterprise-RAG-Configuration"
+REGISTRY = "Enterprise-RAG-Cloudflare-Configuration"
 
 
 def promote(client, winner):

@@ -15,8 +15,9 @@ services:
       - --port
       - "8000"
     environment:
-      GROQ_API_KEY: "${GROQ_API_KEY:?GROQ_API_KEY is required}"
-      GROQ_MODEL: "${GROQ_MODEL:-openai/gpt-oss-20b}"
+      CLOUDFLARE_ACCOUNT_ID: "${CLOUDFLARE_ACCOUNT_ID:?CLOUDFLARE_ACCOUNT_ID is required}"
+      CLOUDFLARE_API_TOKEN: "${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN is required}"
+      CLOUDFLARE_MODEL: "${CLOUDFLARE_MODEL:-@cf/meta/llama-3.3-70b-instruct-fp8-fast}"
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -35,8 +36,9 @@ services:
       - --server.port=8501
       - --server.headless=true
     environment:
-      GROQ_API_KEY: "${GROQ_API_KEY:?GROQ_API_KEY is required}"
-      GROQ_MODEL: "${GROQ_MODEL:-openai/gpt-oss-20b}"
+      CLOUDFLARE_ACCOUNT_ID: "${CLOUDFLARE_ACCOUNT_ID:?CLOUDFLARE_ACCOUNT_ID is required}"
+      CLOUDFLARE_API_TOKEN: "${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN is required}"
+      CLOUDFLARE_MODEL: "${CLOUDFLARE_MODEL:-@cf/meta/llama-3.3-70b-instruct-fp8-fast}"
     ports:
       - "127.0.0.1:8501:8501"
     volumes:

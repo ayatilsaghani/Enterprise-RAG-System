@@ -16,8 +16,8 @@ def client(monkeypatch, tmp_path):
 
     monkeypatch.setattr(api, "PDF_PATH", pdf)
     monkeypatch.setattr(api, "load_dotenv", Mock())
-    monkeypatch.setenv("GROQ_API_KEY", "test-key")
-    monkeypatch.setenv("GROQ_MODEL", "openai/gpt-oss-20b")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-key")
+    monkeypatch.setenv("CLOUDFLARE_MODEL", "@cf/meta/llama-3.3-70b-instruct-fp8-fast")
 
     monkeypatch.setattr(
         api,
@@ -115,7 +115,7 @@ def test_query_failure(client, monkeypatch):
     monkeypatch.setattr(
         api,
         "query_rag_chain",
-        Mock(side_effect=RuntimeError("Groq unavailable")),
+        Mock(side_effect=RuntimeError("Cloudflare unavailable")),
     )
 
     response = client.post(
@@ -129,15 +129,15 @@ def test_query_failure(client, monkeypatch):
 
 def test_missing_api_key(monkeypatch):
     monkeypatch.setattr(api, "load_dotenv", Mock())
-    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
 
-    with pytest.raises(RuntimeError, match="GROQ_API_KEY"), TestClient(api.app):
+    with pytest.raises(RuntimeError, match="CLOUDFLARE_API_TOKEN"), TestClient(api.app):
         pass
 
 
 def test_missing_pdf(monkeypatch, tmp_path):
     monkeypatch.setattr(api, "load_dotenv", Mock())
-    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-key")
     monkeypatch.setattr(
         api,
         "PDF_PATH",

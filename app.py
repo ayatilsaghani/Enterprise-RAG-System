@@ -1,7 +1,7 @@
 """
 app.py
 ------
-Streamlit entry point for the Enterprise Document Q&A RAG System (Powered by Groq API).
+Streamlit entry point for the Enterprise Document Q&A RAG System (Powered by Cloudflare API).
 """
 
 import logging
@@ -59,14 +59,14 @@ init_session_state()
 # Sidebar: API Key + Document Upload
 # ---------------------------------------------------------------------------
 def get_api_key() -> str:
-    api_key = os.getenv("GROQ_API_KEY", "").strip()
+    api_key = os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
 
-    if api_key and api_key != "your_groq_api_key_here":
+    if api_key and api_key != "your_api_token_here":
         st.sidebar.success("API key loaded from environment")
         return api_key
 
     try:
-        secret_key = st.secrets.get("GROQ_API_KEY", "")
+        secret_key = st.secrets.get("CLOUDFLARE_API_TOKEN", "")
         if secret_key:
             st.sidebar.success("API key loaded from secrets")
             return secret_key
@@ -74,9 +74,9 @@ def get_api_key() -> str:
         logger.debug("No Streamlit secrets configured.")
 
     return st.sidebar.text_input(
-        "Groq API Key",
+        "Cloudflare API Key",
         type="password",
-        help="Get your key from Groq Console",
+        help="Get your key from Cloudflare Console",
     )
 
 
@@ -89,7 +89,7 @@ with st.sidebar:
 
     # رسالة توضيحية للمستخدم بدلاً من الـ Checkbox لأن الـ Embeddings ستكون محلية إجبارياً
     st.info(
-        "ℹ️ Local HuggingFace models will be used automatically for Document Embeddings. API Key is only used for Groq Chat inference."
+        "ℹ️ Local HuggingFace models will be used automatically for Document Embeddings. API Key is only used for Cloudflare Chat inference."
     )
 
     st.markdown("---")
@@ -123,7 +123,7 @@ if process_clicked:
     if not uploaded_files:
         st.sidebar.error("Please upload at least one PDF first.")
     elif not api_key:
-        st.sidebar.error("Please provide a Groq API key.")
+        st.sidebar.error("Please provide a Cloudflare API key.")
     else:
         with st.spinner("Extracting text, chunking, and building the vector index..."):
             try:
@@ -134,11 +134,11 @@ if process_clicked:
                 embeddings = get_embeddings()
                 vectorstore = build_vectorstore(chunks, embeddings)
 
-                # Step 3: Compile the LCEL RAG chain against the new store using Groq.
+                # Step 3: Compile the LCEL RAG chain against the new store using Cloudflare.
                 rag_chain = build_rag_chain(
                     vectorstore,
-                    groq_api_key=api_key,
-                    model_name=os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
+                    api_token=api_key,
+                    model_name=os.getenv("CLOUDFLARE_MODEL", config.DEFAULT_MODEL),
                 )
 
                 # Persist in session state for use across reruns.
@@ -158,7 +158,7 @@ if process_clicked:
 # Main Chat Interface
 # ---------------------------------------------------------------------------
 
-st.header(f"{config.APP_ICON} Enterprise Document Q&A (Groq)")
+st.header(f"{config.APP_ICON} Enterprise Document Q&A (Cloudflare)")
 st.caption(
     "Upload PDFs in the sidebar, click **Process Documents**, then ask "
     "questions below. Answers are grounded strictly in your documents."
@@ -188,9 +188,7 @@ if user_question:
         with st.chat_message("user"):
             st.markdown(user_question)
 
-        with st.chat_message("assistant"), st.spinner(
-            "Thinking (Groq is very fast!)..."
-        ):
+        with st.chat_message("assistant"), st.spinner("Generating an answer..."):
             try:
                 result = query_rag_chain(st.session_state.rag_chain, user_question)
                 answer = result["answer"]
