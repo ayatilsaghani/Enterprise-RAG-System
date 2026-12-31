@@ -2,6 +2,27 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "TP - Toutes les versions MLflow",
+      "type": "process",
+      "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+      "args": ["scripts/versions.py"],
+      "problemMatcher": []
+    },
+    {
+      "label": "TP - SonarQube Docker",
+      "type": "process",
+      "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+      "args": ["scripts/sonar_local.py"],
+      "problemMatcher": []
+    },
+    {
+      "label": "TP - Qualité complète",
+      "dependsOrder": "sequence",
+      "dependsOn": ["TP - Validation locale", "TP - SonarQube Docker"],
+      "group": {"kind": "build", "isDefault": true},
+      "problemMatcher": []
+    },
+    {
       "label": "TP - Expériences de blocage hors ligne",
       "type": "process",
       "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
@@ -62,6 +83,7 @@
         "--cov=api",
         "--cov=evaluate_rag",
         "--cov=select_champion",
+        "--cov=registry_report",
         "--cov-fail-under=80",
         "--cov-report=term-missing",
         "--cov-report=xml",

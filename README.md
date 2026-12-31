@@ -68,8 +68,13 @@ flowchart TD
 
 ## Structure du projet
 
+[Guide des fichiers, tests et résultats MLflow](docs/Guide-projet.md) · [Pipeline validé nº 17](https://github.com/ayatilsaghani/Enterprise-RAG-System/actions/runs/51869909622)
+
 ```text
 Enterprise-RAG-System/
+|-- docs/
+|   |-- Guide-projet.md
+|   |-- archives/
 |-- app.py
 |-- api.py
 |-- config.py
@@ -77,6 +82,7 @@ Enterprise-RAG-System/
 |-- rag_pipeline.py
 |-- evaluate_rag.py
 |-- select_champion.py
+|-- registry_report.py
 |-- web/index.html
 |-- .vscode/tasks.json
 |-- requirements.txt
@@ -93,11 +99,14 @@ Enterprise-RAG-System/
 |   |-- workflows/
 |       |-- ci.yml
 |-- scripts/experiences_tp.py
+|-- scripts/sonar_local.py
+|-- scripts/versions.py
 |-- tests/
 |-- evaluation_data/
 |-- performance_tests/
 |-- monitoring/
 |   |-- prometheus.yml
+|   |-- prometheus.windows-local.yml
 |   |-- alerts.yml
 |   |-- azure.yml
 |   |-- grafana/
@@ -166,6 +175,8 @@ Un navigateur demandant du HTML sur `/` reçoit la page de questions-réponses p
 
 ## Tests et qualité
 
+Sous Windows, ouvrir ce dossier dans VS Code et démarrer Docker Desktop. **Ctrl + Maj + B** lance la [validation complète](docs/Guide-projet.md) avec Ruff, Black, Pytest puis SonarQube temporaire.
+
 Installer les dépendances de développement :
 
 ```powershell
@@ -199,7 +210,7 @@ RAGAS permet notamment de mesurer :
 
 Un seul LLM, Llama 3.3 70B sur Cloudflare Workers AI, est utilisé pour générer et juger les réponses. Deux configurations sont comparées sur les quatre mêmes questions. Elles récupèrent respectivement quatre passages et un passage au maximum. Si le PDF produit un seul passage, les contextes peuvent être identiques.
 
-Chaque candidat doit atteindre 0,80 sur chaque moyenne. Le meilleur total fidélité + pertinence gagne. À égalité, la fidélité départage les candidats, puis la configuration à quatre passages est conservée. Une erreur technique interrompt le job. Si aucun candidat ne passe, aucune nouvelle version ne reçoit le titre de champion.
+Chaque candidat doit atteindre 0,80 sur chaque moyenne. Le meilleur total fidélité + pertinence gagne. À égalité, la fidélité départage les candidats, puis le réglage champion précédent est privilégié si le registre le connaît. Sinon le premier réglage admissible gagne. Une erreur technique interrompt le job. Si aucun candidat ne passe, aucune nouvelle version ne reçoit le titre de champion.
 
 La version MLflow référence les rapports de la configuration retenue. Elle ne contient pas les poids du LLM distant. Le registre Enterprise-RAG-Cloudflare-Configuration porte l’alias champion dès la sélection RAGAS, avant les contrôles de performance. La CI utilise sa propre base SQLite par exécution. La sélection compare les deux candidats du run courant, sans historique partagé avec le PC. Docker reçoit le top_k gagnant via le job training.
 
@@ -215,7 +226,7 @@ Depuis VS Code, les tâches **TP - Comparer les configurations RAG** et **TP - M
 
 ### Artefacts du pipeline validé
 
-Le [run 13](https://github.com/ayatilsaghani/Enterprise-RAG-System/actions/runs/51853990571) du commit a8d302a précède la comparaison automatique et la page web FastAPI. Ses six jobs ont réussi. Dans le résumé GitHub Actions, ouvrir **Artifacts** en étant connecté. Les rapports sont conservés 14 jours, l’image un jour.
+Le [pipeline nº 17](https://github.com/ayatilsaghani/Enterprise-RAG-System/actions/runs/51869909622) du commit 9ff53da a validé les six jobs en 14 min 48 s. Dans Summary, ouvrir Artifacts. GitHub conserve les rapports 14 jours et l’image un jour.
 
 | Artefact | Contenu |
 |---|---|
@@ -232,12 +243,25 @@ d'évaluation et ne garantissent pas une absence totale d'erreurs.
 
 ## Docker et monitoring
 
+Depuis le dépôt, avec Docker Desktop démarré et le fichier `.env` configuré, choisir un seul des deux modes pour éviter les conflits de ports.
+
+**Application et supervision dans Docker**. Libérer les ports 8000 et 8501 si les serveurs Python locaux les utilisent. Construire l’image Cloudflare avant de démarrer les services pour éviter de réutiliser une ancienne image Groq.
+
 ```powershell
+Remove-Item Env:PROMETHEUS_CONFIG -ErrorAction SilentlyContinue
+docker compose build api
+if ($LASTEXITCODE -ne 0) { throw "Échec de la construction Docker" }
 docker compose up -d
 ```
 
-L'environnement Docker Compose permet d'exécuter les services
-configurés localement.
+**Application sous Windows et supervision dans Docker**. Lorsque FastAPI est déjà lancé sur le port 8000 de Windows, utiliser la cible `host.docker.internal` sans démarrer une seconde API.
+
+```powershell
+$env:PROMETHEUS_CONFIG = "prometheus.windows-local.yml"
+docker compose up -d --no-deps prometheus grafana
+```
+
+Vérifier [la santé de l’API](http://127.0.0.1:8000/health) et la cible `enterprise-rag-api` dans [Prometheus](http://127.0.0.1:9090/targets).
 
 Prometheus collecte les métriques et Grafana permet de visualiser
 les performances, les requêtes et les erreurs de l'API.
@@ -306,17 +330,20 @@ Les jetons ACR doivent être renouvelés avant leur expiration.
 La consommation Azure doit être surveillée et la limite de dépenses
 de l'abonnement étudiant doit rester activée.
 
-## Résultats historiques du 25 décembre 2026
+## Résultats des 25 et 26 décembre 2026
 
 | Exécution | Observation | Décision |
 |---|---|---|
 | [12](https://github.com/ayatilsaghani/Enterprise-RAG-System/actions/runs/51852022439) | 170 erreurs sur 200 requêtes | Déploiement bloqué par JMeter |
 | [13](https://github.com/ayatilsaghani/Enterprise-RAG-System/actions/runs/51853990571) | 6 jobs réussis en 16 min 22 s | Image publiée sur Azure |
 | [14](https://github.com/ayatilsaghani/Enterprise-RAG-System/actions/runs/51859687022) | Contrôles logiciels réussis, quota Groq épuisé (HTTP 429) | Exécution interrompue avant JMeter |
+| 15 | Échec de training | Déploiement bloqué |
+| 16 | Première migration Cloudflare, dossier parent manquant | Correction de la création des dossiers |
+| [17](https://github.com/ayatilsaghani/Enterprise-RAG-System/actions/runs/51869909622) | Les six jobs passent | Azure sert Llama 3.3 70B et k=4 |
 
-Les mesures ci-dessous concernent la version Groq antérieure à la migration Cloudflare. Le déploiement 13 reste la référence. Sur 200 répétitions de la même question, JMeter a mesuré un P95 de 3 ms et zéro erreur. Une seule génération a été nécessaire, une requête a partagé son résultat et 198 ont utilisé le cache. Sur /health, le P95 était de 2 ms pour 500 requêtes. Ces chiffres ne mesurent pas le coût de 200 questions distinctes.
+Le nº 17 atteint 96,9 % de couverture SonarQube. Sur quatre questions, k=4 et k=1 obtiennent chacun 100 % de fidélité et 98,36 % de pertinence. JMeter mesure un P95 de 2 ms sur 500 appels de santé et de 4 ms sur 200 questions identiques sans erreur. Sur ces dernières, 196 réponses viennent du cache et trois requêtes partagent la seule inférence.
 
-Sur le poste local, 72 tests passent avec 96,85 % de couverture. La configuration k=4 atteint 83,79 % de pertinence contre 79,54 % pour k=1. La fidélité vaut 100 % dans les deux cas. L’alias champion local désigne k=4. Ces résultats ne remplacent pas le contrôle RAGAS dans GitHub Actions.
+La copie de travail ajoute registry_report.py aux modules analysés. Pytest valide 76 tests et couvre 495 lignes sur 516 (95,93 %). Dans [MLflow local](http://127.0.0.1:5000/#/models/Enterprise-RAG-Cloudflare-Configuration), la description compare les versions et rappelle le statut historique de Groq. La tâche VS Code **TP - Qualité complète** enchaîne Ruff, Black, Pytest et SonarQube temporaire.
 
 ### Reproduire les expériences sans consommer de quota
 
@@ -328,7 +355,7 @@ python scripts/experiences_tp.py
 
 Le script utilise des fichiers temporaires pour tester Ruff, Black et Pytest. Il soumet aussi des rapports synthétiques aux validateurs SonarQube et JMeter. Le code de sortie 1 est attendu pour un cas rejeté. Le script complet réussit uniquement si chaque décision correspond à la règle. Il ne lance aucun déploiement.
 
-Avant une nouvelle tentative du job training, prévoir un quota suffisant pour les deux évaluations RAGAS et les contrôles après publication. Une seule requête disponible ne suffit pas. Vérifier ensuite que /health indique le top_k et que la page HTML répond. La version 13 expose encore les métadonnées JSON à la racine.
+Avant une nouvelle évaluation, vérifier le quota Cloudflare. Après livraison, contrôler le modèle et top_k sur /health, puis tester la page HTML depuis une adresse autorisée.
 
 ## Limites et perspectives
 

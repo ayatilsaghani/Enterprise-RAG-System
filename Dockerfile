@@ -11,13 +11,14 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends libgomp1 && \
     rm -rf /var/lib/apt/lists/*
 
-RUN python -m pip install --upgrade pip && \
-    python -m pip install torch==2.16.0 \
-        --index-url https://download.pytorch.org/whl/cpu
-
 COPY requirements-runtime.txt .
 
-RUN python -m pip install -r requirements-runtime.txt && \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    unset PIP_NO_CACHE_DIR && \
+    export PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=5 && \
+    python -m pip install "$(grep '^torch==' requirements-runtime.txt)" \
+        --index-url https://download.pytorch.org/whl/cpu && \
+    python -m pip install -r requirements-runtime.txt && \
     python -m pip check
 RUN useradd --create-home --uid 10001 appuser && \
     mkdir -p /app/chroma_db \

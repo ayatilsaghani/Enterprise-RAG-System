@@ -16,6 +16,7 @@ __pycache__
 .pytest_cache
 .ruff_cache
 .scannerwork
+sonar-measures.json
 .coverage
 coverage.xml
 pytest-report.xml
@@ -35,3 +36,10 @@ requirements-before-*.txt
 requirements-lock.txt
 
 *.log
+
+.vscode
+docs
+monitoring
+scripts
+*.zip
+*.db

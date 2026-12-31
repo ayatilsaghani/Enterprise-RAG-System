@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: enterprise-rag:1.1
+    image: enterprise-rag:cloudflare
     container_name: enterprise-rag-api
     command:
       - python
@@ -24,7 +24,7 @@ services:
       - huggingface_cache:/home/appuser/.cache/huggingface
 
   streamlit:
-    image: enterprise-rag:1.1
+    image: enterprise-rag:cloudflare
     container_name: enterprise-rag-ui
     command:
       - python

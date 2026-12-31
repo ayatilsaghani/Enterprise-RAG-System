@@ -83,6 +83,7 @@ jobs:
             --cov=api \
             --cov=evaluate_rag \
             --cov=select_champion \
+            --cov=registry_report \
             --cov-fail-under=80 \
             --cov-report=xml \
             --junitxml=pytest-report.xml

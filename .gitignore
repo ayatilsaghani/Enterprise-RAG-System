@@ -19,6 +19,7 @@ tmp_uploads/
 .pytest_cache/
 .ruff_cache/
 .scannerwork/
+sonar-measures.json
 .coverage
 .coverage.*
 coverage.xml

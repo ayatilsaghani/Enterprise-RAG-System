@@ -7,21 +7,45 @@ import mlflow
 from mlflow.exceptions import MlflowException
 
 import evaluate_rag
+from registry_report import REGISTRY, refresh
 
-REGISTRY = "Enterprise-RAG-Cloudflare-Configuration"
 
-
-def promote(client, winner):
+def promote(client, candidates):
+    previous_k = None
     try:
         client.create_registered_model(REGISTRY)
     except MlflowException as exc:
         if exc.error_code != "RESOURCE_ALREADY_EXISTS":
             raise
-    run_id = winner["run_id"]
-    source = client.get_run(run_id).info.artifact_uri
-    version = client.create_model_version(REGISTRY, source, run_id=run_id)
-    client.set_registered_model_alias(REGISTRY, "champion", version.version)
-    return str(version.version)
+        current = client.get_registered_model(REGISTRY).aliases.get("champion")
+        if current:
+            previous_k = client.get_model_version(REGISTRY, current).tags.get(
+                "retriever_top_k"
+            )
+    winner = max(
+        candidates,
+        key=lambda row: (
+            row["faithfulness"] + row["answer_relevancy"],
+            row["faithfulness"],
+            str(row["top_k"]) == previous_k,
+        ),
+    )
+    versions = {}
+    for row in candidates:
+        run_id = row["run_id"]
+        source = client.get_run(run_id).info.artifact_uri
+        version = client.create_model_version(
+            REGISTRY,
+            source,
+            run_id=run_id,
+            tags={"retriever_top_k": str(row["top_k"])},
+            description=f"RAGAS · k={row['top_k']}",
+        )
+        versions[run_id] = str(version.version)
+    selected = versions[winner["run_id"]]
+    client.set_registered_model_alias(REGISTRY, "champion", selected)
+    refresh(client)
+    return {**winner, "version": selected}
 
 
 def main():
@@ -42,14 +66,7 @@ def main():
 def select_and_register(passed, manifest):
     if not passed:
         raise evaluate_rag.GateRejected("No eligible RAG configuration")
-    winner = max(
-        passed,
-        key=lambda row: (
-            row["faithfulness"] + row["answer_relevancy"],
-            row["faithfulness"],
-        ),
-    )
-    winner["version"] = promote(mlflow.MlflowClient(), winner)
+    winner = promote(mlflow.MlflowClient(), passed)
     manifest.write_text(json.dumps(winner, indent=2), encoding="utf-8")
     print("Champion:", winner)
     return winner
